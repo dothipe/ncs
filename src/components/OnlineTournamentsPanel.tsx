@@ -39,7 +39,7 @@ import {
   Shield
 } from "lucide-react";
 import { Athlete, DistanceConfig, VSC_DEFAULT_LOGO } from "../types";
-import { getHitCount, calculateRounds, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
+import { getHitCount, calculateRounds, calculateTeamRounds, calculateTeamTotals, computeAthleteSurvival } from "../utils/qualification";
 
 interface OnlineTournamentsPanelProps {
   isGlobalAdmin?: boolean;
@@ -547,101 +547,8 @@ export const OnlineTournamentsPanel: React.FC<OnlineTournamentsPanelProps> = ({
 
     // Compute athlete survival info exactly like MainDashboard
     const athleteSurvivalInfo = athletes.map((athlete) => {
-      let eliminatedInRoundIdx: number | null = null;
-      for (let i = 0; i < roundResults.length; i++) {
-        if (roundResults[i].eliminatedIds.includes(athlete.id)) {
-          let hasSubsequentParticipation = false;
-          for (let j = i + 1; j < roundResults.length; j++) {
-            if (roundResults[j].qualifiedIds.includes(athlete.id)) {
-              hasSubsequentParticipation = true;
-              break;
-            }
-          }
-          if (!hasSubsequentParticipation) {
-            eliminatedInRoundIdx = i;
-            break;
-          }
-        }
-      }
-
-      const survivalVal = eliminatedInRoundIdx === null ? distances.length : eliminatedInRoundIdx;
-      const lastActiveRoundIdx = eliminatedInRoundIdx === null ? (distances.length - 1) : eliminatedInRoundIdx;
-
-      let survivalScore = 0;
-      let survivalHits = 0;
-      let survivalAccuracy = 0;
-      let survivalSoloHits = 0;
-
+      const { eliminatedInRoundIdx, survivalVal, survivalScore, survivalHits, survivalAccuracy, survivalSoloHits } = computeAthleteSurvival(athlete, distances, { competitionMode: "individual", roundResults, teamRoundResults: [], isDirectMode, isPointModeActive: isDirectMode && directMaxPoints !== undefined && directMaxPoints > 0, effectiveDirectMaxPoints: directMaxPoints, effectiveShotsCount });
       const hasMaxRoundScoreConf = distances.some(d => d.isMaxRoundScore);
-
-      if (distances.length > 0 && lastActiveRoundIdx >= 0) {
-        if (hasMaxRoundScoreConf) {
-          let maxScore = -1;
-          let maxHits = 0;
-          let maxSoloHits = 0;
-
-          let cumulativeHitsSumInShotRounds = 0;
-          let cumulativeScoreSumInShotRounds = 0;
-          let cumulativeMultiplierSumInShotRounds = 0;
-          let cumulativeCountInShotRounds = 0;
-
-          for (let i = 0; i <= lastActiveRoundIdx; i++) {
-            const isQualifiedForRound = i === 0 || roundResults[i]?.qualifiedIds.includes(athlete.id);
-            if (isQualifiedForRound) {
-              const dist = distances[i];
-              const hits = athlete.scores[dist.id] || [];
-              const hitCount = getHitCount(hits);
-              const score = hitCount * dist.multiplier;
-
-              const wasShot = hits.length > 0 && hits.some(v => v !== null && v !== undefined);
-              if (wasShot) {
-                cumulativeHitsSumInShotRounds += hitCount;
-                cumulativeScoreSumInShotRounds += score;
-                cumulativeMultiplierSumInShotRounds += dist.multiplier;
-                cumulativeCountInShotRounds++;
-              }
-
-              const soloHits = dist.isSolo ? (athlete.soloHits?.[dist.id] || 0) : 0;
-
-              if (score > maxScore) {
-                maxScore = score;
-                maxHits = hitCount;
-                maxSoloHits = soloHits;
-              }
-            }
-          }
-
-          survivalScore = maxScore >= 0 ? maxScore : 0;
-          survivalHits = cumulativeHitsSumInShotRounds;
-
-          if (isDirectMode && directMaxPoints !== undefined && directMaxPoints > 0) {
-            if (cumulativeMultiplierSumInShotRounds === 0 && distances[lastActiveRoundIdx]) {
-              cumulativeMultiplierSumInShotRounds = distances[lastActiveRoundIdx].multiplier;
-            }
-            const totalPossPoints = directMaxPoints * cumulativeMultiplierSumInShotRounds;
-            survivalAccuracy = totalPossPoints > 0 ? (cumulativeScoreSumInShotRounds / totalPossPoints) * 100 : 0;
-          } else {
-            if (cumulativeCountInShotRounds === 0) {
-              cumulativeCountInShotRounds = 1;
-            }
-            const totalPossShots = cumulativeCountInShotRounds * effectiveShotsCount;
-            survivalAccuracy = totalPossShots > 0 ? (cumulativeHitsSumInShotRounds / totalPossShots) * 105 : 0; // wait, let's keep exact formula
-            survivalAccuracy = totalPossShots > 0 ? (cumulativeHitsSumInShotRounds / totalPossShots) * 100 : 0;
-          }
-          survivalSoloHits = maxSoloHits;
-        } else {
-          const statsAtLastRound = roundResults[lastActiveRoundIdx]?.scores[athlete.id];
-          if (statsAtLastRound) {
-            survivalScore = statsAtLastRound.displayScore;
-            survivalHits = statsAtLastRound.displayHits;
-            survivalAccuracy = statsAtLastRound.accuracy;
-          }
-          const lastActiveDist = distances[lastActiveRoundIdx];
-          if (lastActiveDist && lastActiveDist.isSolo) {
-            survivalSoloHits = athlete.soloHits?.[lastActiveDist.id] || 0;
-          }
-        }
-      }
 
       let totalScore = 0;
       let totalHits = 0;
