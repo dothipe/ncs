@@ -87,6 +87,8 @@ import { useTournamentCalculations } from "./hooks/useTournamentCalculations";
 import { useAutoBackup } from "./hooks/useAutoBackup";
 import { useUrlSync } from "./hooks/useUrlSync";
 import { useBackupFiles } from "./hooks/useBackupFiles";
+import { useSyncMasterProfiles } from "./hooks/useSyncMasterProfiles";
+import { useTournamentAutoSave } from "./hooks/useTournamentAutoSave";
 import { useScoringHandlers } from "./hooks/useScoringHandlers";
 import { useTournamentSessionActions } from "./hooks/useTournamentSessionActions";
 import { useTournamentDatabase } from "./hooks/useTournamentDatabase";
@@ -1123,93 +1125,10 @@ export default function App() {
     setIsTournamentConfigLoaded,
   });
 
-  // Auto-save tournament session data (including roster and point modifications) on changes
-  useEffect(() => {
-    if (!matchName || !matchName.trim()) {
-      return;
-    }
-    if (athletes.length === 0 && masterAthletes.length === 0 && teamAthletes.length === 0) {
-      return;
-    }
-
-    const isOnlineTour = !!(activeHistoryId && activeHistoryId.startsWith("tour-"));
-    // DO NOT run local history auto-save if we are currently viewing an online tournament
-    // Online tournaments are persisted directly in Firestore and must never overwrite local offline history archives.
-    if (isOnlineTour) {
-      return;
-    }
-
-    const athletesToSave = masterAthletes.length > 0 ? masterAthletes : athletes;
-
-    // 1. Update or Insert the tournament snapshot in the history archive
-    setHistory((prevHistory) => {
-      let existingIndex = -1;
-      if (activeHistoryId) {
-        existingIndex = prevHistory.findIndex((h) => h.id === activeHistoryId);
-      }
-      if (existingIndex === -1 && !isOnlineTour) {
-        existingIndex = prevHistory.findIndex(
-          (h) => h.matchName.trim().toLowerCase() === matchName.trim().toLowerCase()
-        );
-      }
-
-      const matchId = existingIndex > -1 ? prevHistory[existingIndex].id : activeHistoryId || `hist-${Date.now()}`;
-      
-      const updatedItem: MatchHistoryItem = {
-        id: matchId,
-        date: new Date().toISOString(),
-        matchName: matchName.trim(),
-        shotCount: shotsCount,
-        distances: [...distances],
-        athletes: JSON.parse(JSON.stringify(athletes)),
-        masterCount: masterAthletes.length,
-        masterAthletes: JSON.parse(JSON.stringify(masterAthletes)),
-        teamDistances: [...teamDistances],
-        teamShotCount: teamShotsCount,
-        teamAthletes: JSON.parse(JSON.stringify(teamAthletes)),
-        startDate: startDate,
-        endDate: endDate,
-        location: location,
-      };
-
-      // Set active history ID safely (ONLY if not an online tour)
-      if (!isOnlineTour && activeHistoryId !== matchId) {
-        setTimeout(() => setActiveHistoryId(matchId), 0);
-      }
-
-      if (existingIndex > -1) {
-        const copy = [...prevHistory];
-        copy[existingIndex] = updatedItem;
-        return copy;
-      } else {
-        return [updatedItem, ...prevHistory];
-      }
-    });
-
-    // 2. Update or Insert the saved roster list under the same tournament name
-    setStoredAthleteLists((prevLists) => {
-      const existingIdx = prevLists.findIndex(
-        (list) => list.name.trim().toLowerCase() === matchName.trim().toLowerCase()
-      );
-
-      const listId = existingIdx > -1 ? prevLists[existingIdx].id : `list-${Date.now()}`;
-      const updatedList: StoredAthleteList = {
-        id: listId,
-        name: matchName.trim(),
-        createdAt: new Date().toISOString(),
-        athletes: JSON.parse(JSON.stringify(athletesToSave)),
-      };
-
-      if (existingIdx > -1) {
-        const copy = [...prevLists];
-        copy[existingIdx] = updatedList;
-        return copy;
-      } else {
-        return [updatedList, ...prevLists];
-      }
-    });
-
-  }, [matchName, distances, shotsCount, athletes, masterAthletes, activeHistoryId, teamDistances, teamShotsCount, teamAthletes, startDate, endDate]);
+  // Tự lưu phiên giải vào máy khi dữ liệu thay đổi (src/hooks/useTournamentAutoSave.ts)
+  useTournamentAutoSave({
+    activeHistoryId, athletes, distances, endDate, location, masterAthletes, matchName, setActiveHistoryId, setHistory, setStoredAthleteLists, shotsCount, startDate, teamAthletes, teamDistances, teamShotsCount,
+  });
 
   // Combine all master athletes to display in Leaderboard using useTournamentCalculations hook
   const { leaderboardAthletes, leaderboardTeamAthletes } = useTournamentCalculations({
@@ -1224,144 +1143,10 @@ export default function App() {
     teamShotsCount,
   });
 
-  // Synchronize basic metadata from master profiles to current active session athletes
-  useEffect(() => {
-    if (!masterAthletes || masterAthletes.length === 0) return;
-
-    setAthletes((prevActive) => {
-      let changed = false;
-      const updated = prevActive.map((activeAth) => {
-        const masterAth = masterAthletes.find((m) => m.id === activeAth.id);
-        if (masterAth) {
-          const nextName = masterAth.name || "";
-          const nextTeam = masterAth.team || "";
-          const nextGender = masterAth.gender || "";
-          const nextAvatarUrl = masterAth.avatarUrl || "";
-          const nextIdCard = masterAth.idCard || "";
-          const nextDob = masterAth.dob || "";
-          const nextHometown = masterAth.hometown || "";
-          const nextProvince = masterAth.province || "";
-          const nextCountry = masterAth.country || "";
-          const nextCountryCode = masterAth.countryCode || "";
-          const nextStatus = masterAth.status || "";
-          const nextSlingName = masterAth.gearSlingName || "";
-          const nextForkWidth = masterAth.gearForkWidth || "";
-          const nextBandSpec = masterAth.gearBandSpec || "";
-          const nextAmmoSize = masterAth.gearAmmoSize || "";
-          const nextStance = masterAth.gearStance || "";
-
-          if (
-            (activeAth.name || "") !== nextName ||
-            (activeAth.team || "") !== nextTeam ||
-            (activeAth.gender || "") !== nextGender ||
-            (activeAth.avatarUrl || "") !== nextAvatarUrl ||
-            (activeAth.idCard || "") !== nextIdCard ||
-            (activeAth.dob || "") !== nextDob ||
-            (activeAth.hometown || "") !== nextHometown ||
-            (activeAth.province || "") !== nextProvince ||
-            (activeAth.country || "") !== nextCountry ||
-            (activeAth.countryCode || "") !== nextCountryCode ||
-            (activeAth.status || "") !== nextStatus ||
-            (activeAth.gearSlingName || "") !== nextSlingName ||
-            (activeAth.gearForkWidth || "") !== nextForkWidth ||
-            (activeAth.gearBandSpec || "") !== nextBandSpec ||
-            (activeAth.gearAmmoSize || "") !== nextAmmoSize ||
-            (activeAth.gearStance || "") !== nextStance
-          ) {
-            changed = true;
-            return {
-              ...activeAth,
-              name: nextName,
-              team: nextTeam,
-              gender: nextGender,
-              avatarUrl: nextAvatarUrl,
-              idCard: nextIdCard,
-              dob: nextDob,
-              hometown: nextHometown,
-              province: nextProvince,
-              country: nextCountry,
-              countryCode: nextCountryCode,
-              status: nextStatus,
-              gearSlingName: nextSlingName,
-              gearForkWidth: nextForkWidth,
-              gearBandSpec: nextBandSpec,
-              gearAmmoSize: nextAmmoSize,
-              gearStance: nextStance,
-            };
-          }
-        }
-        return activeAth;
-      });
-      return changed ? updated : prevActive;
-    });
-
-    setTeamAthletes((prevTeam) => {
-      let changed = false;
-      const updated = prevTeam.map((activeAth) => {
-        const masterAth = masterAthletes.find((m) => m.id === activeAth.id);
-        if (masterAth) {
-          const nextName = masterAth.name || "";
-          const nextTeam = masterAth.team || "";
-          const nextGender = masterAth.gender || "";
-          const nextAvatarUrl = masterAth.avatarUrl || "";
-          const nextIdCard = masterAth.idCard || "";
-          const nextDob = masterAth.dob || "";
-          const nextHometown = masterAth.hometown || "";
-          const nextProvince = masterAth.province || "";
-          const nextCountry = masterAth.country || "";
-          const nextCountryCode = masterAth.countryCode || "";
-          const nextStatus = masterAth.status || "";
-          const nextSlingName = masterAth.gearSlingName || "";
-          const nextForkWidth = masterAth.gearForkWidth || "";
-          const nextBandSpec = masterAth.gearBandSpec || "";
-          const nextAmmoSize = masterAth.gearAmmoSize || "";
-          const nextStance = masterAth.gearStance || "";
-
-          if (
-            (activeAth.name || "") !== nextName ||
-            (activeAth.team || "") !== nextTeam ||
-            (activeAth.gender || "") !== nextGender ||
-            (activeAth.avatarUrl || "") !== nextAvatarUrl ||
-            (activeAth.idCard || "") !== nextIdCard ||
-            (activeAth.dob || "") !== nextDob ||
-            (activeAth.hometown || "") !== nextHometown ||
-            (activeAth.province || "") !== nextProvince ||
-            (activeAth.country || "") !== nextCountry ||
-            (activeAth.countryCode || "") !== nextCountryCode ||
-            (activeAth.status || "") !== nextStatus ||
-            (activeAth.gearSlingName || "") !== nextSlingName ||
-            (activeAth.gearForkWidth || "") !== nextForkWidth ||
-            (activeAth.gearBandSpec || "") !== nextBandSpec ||
-            (activeAth.gearAmmoSize || "") !== nextAmmoSize ||
-            (activeAth.gearStance || "") !== nextStance
-          ) {
-            changed = true;
-            return {
-              ...activeAth,
-              name: nextName,
-              team: nextTeam,
-              gender: nextGender,
-              avatarUrl: nextAvatarUrl,
-              idCard: nextIdCard,
-              dob: nextDob,
-              hometown: nextHometown,
-              province: nextProvince,
-              country: nextCountry,
-              countryCode: nextCountryCode,
-              status: nextStatus,
-              gearSlingName: nextSlingName,
-              gearForkWidth: nextForkWidth,
-              gearBandSpec: nextBandSpec,
-              gearAmmoSize: nextAmmoSize,
-              gearStance: nextStance,
-            };
-          }
-        }
-        return activeAth;
-      });
-      return changed ? updated : prevTeam;
-    });
-  }, [masterAthletes]);
+  // Đồng bộ tên, CLB, ảnh... từ hồ sơ VĐV gốc sang VĐV trong giải đang mở (src/hooks/useSyncMasterProfiles.ts)
+  useSyncMasterProfiles({
+    avatarUrl, masterAthletes, setAthletes, setTeamAthletes,
+  });
 
   // --- Handlers for Athletes Scoring ---
 
