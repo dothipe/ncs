@@ -11,11 +11,6 @@ export interface VscBadge {
 
 export const VSC_MAX_POINTS_CAP = 1000;
 
-export function calculateCombinedVscScore(vscPoints: number = 0, elo: number = 1000): number {
-  const cappedVsc = Math.min(VSC_MAX_POINTS_CAP, Math.max(0, Number(vscPoints) || 0));
-  const safeElo = Math.max(0, Number(elo) || 1000);
-  return safeElo + cappedVsc;
-}
 
 export function getVscTitleAndBadge(arg1?: number, arg2?: number): VscBadge {
   let vsc = 0;
