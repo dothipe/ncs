@@ -22,6 +22,7 @@ import {
 } from "../firebase";
 import { Athlete, DistanceConfig, MatchHistoryItem, Club, VSC_DEFAULT_LOGO, SystemClub, ChatMessage } from "../types";
 import { deepEqual } from "../utils/avatarHelpers";
+import { runTransaction } from "firebase/firestore";
 
 export interface TournamentData {
   id: string;
@@ -491,6 +492,107 @@ const pendingTournamentUpdates: Record<string, Partial<TournamentData>> = {};
 const pendingTournamentTimeouts: Record<string, any> = {};
 const pendingTournamentPromises: Record<string, Array<{ resolve: () => void; reject: (err: any) => void }>> = {};
 
+// ---------------------------------------------------------------------------
+// GHÉP ĐIỂM TRỌNG TÀI AN TOÀN KHI NHIỀU NGƯỜI CHẤM CÙNG LÚC
+// Mỗi máy nhớ bản danh sách điểm gần nhất nhận từ server ("base"). Khi ghi, đọc bản mới nhất
+// trên server trong một transaction và chỉ áp những VĐV / cự ly mà máy này thực sự đã sửa
+// so với base. Điểm do trọng tài khác vừa nhập sẽ không còn bị ghi đè.
+// ---------------------------------------------------------------------------
+const lastServerLists: Record<string, any[]> = {};
+const MERGED_SCORE_COLLECTIONS: Record<string, string> = {
+  inputAthletes: "vsc_tournament_input_athletes",
+  teamInputAthletes: "vsc_tournament_team_input_athletes",
+};
+
+function rememberServerList(tournamentId: string, key: string, list: any[]) {
+  lastServerLists[`${tournamentId}:${key}`] = Array.isArray(list) ? list : [];
+}
+
+function mergeAthleteEntry(server: any, local: any, base: any): any {
+  if (!server) return local;
+  if (!base) return local; // máy này thêm mới VĐV: dùng bản của máy
+  const merged: any = { ...server };
+  const keys = new Set([...Object.keys(local || {}), ...Object.keys(base || {})]);
+  keys.forEach((k) => {
+    if (k === "scores" || k === "soloHits" || k === "soloRounds") return;
+    if (!deepEqual(local?.[k], base?.[k])) merged[k] = local?.[k];
+  });
+  (["scores", "soloHits", "soloRounds"] as const).forEach((field) => {
+    const l = local?.[field] || {};
+    const b = base?.[field] || {};
+    const out = { ...(server?.[field] || {}) };
+    new Set([...Object.keys(l), ...Object.keys(b)]).forEach((distId) => {
+      if (!deepEqual(l[distId], b[distId])) {
+        if (l[distId] === undefined) delete out[distId];
+        else out[distId] = l[distId];
+      }
+    });
+    merged[field] = out;
+  });
+  return merged;
+}
+
+/**
+ * Ghép danh sách (theo id VĐV): server là nền, chỉ áp phần máy này đã đổi so với base.
+ * Hàm thuần, được export để kiểm thử.
+ */
+export function mergeScoreLists(serverList: any[], localList: any[], baseList: any[]): any[] {
+  const byId = (list: any[]) => new Map((list || []).filter((a) => a && a.id).map((a) => [a.id, a]));
+  const S = byId(serverList), L = byId(localList), B = byId(baseList);
+  const result: any[] = [];
+  const seen = new Set<string>();
+
+  // Giữ thứ tự của máy này, rồi thêm các VĐV mà máy khác vừa thêm
+  (localList || []).forEach((loc) => {
+    if (!loc || !loc.id || seen.has(loc.id)) return;
+    seen.add(loc.id);
+    const base = B.get(loc.id);
+    const server = S.get(loc.id);
+    if (base && deepEqual(loc, base)) {
+      if (server) result.push(server); // máy này không đổi VĐV này: lấy bản server
+      return;                          // server đã xoá VĐV này: bỏ theo server
+    }
+    result.push(mergeAthleteEntry(server, loc, base));
+  });
+  (serverList || []).forEach((srv) => {
+    if (!srv || !srv.id || seen.has(srv.id)) return;
+    seen.add(srv.id);
+    if (B.has(srv.id) && !L.has(srv.id)) return; // máy này đã chủ động xoá
+    result.push(srv);
+  });
+  return result;
+}
+
+async function writeMergedScoreList(tournamentId: string, key: string, localList: any[]) {
+  const ref = doc(db, MERGED_SCORE_COLLECTIONS[key], tournamentId);
+  const base = lastServerLists[`${tournamentId}:${key}`];
+  const cleanLocal = sanitizeFirestoreData(localList || []);
+
+  // Chưa từng nhận dữ liệu từ server (vd. vừa mở): ghi như cũ
+  if (!base) {
+    await setDoc(ref, { list: cleanLocal });
+    return;
+  }
+
+  try {
+    const merged = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const serverList = snap.exists() ? (snap.data()?.list || []) : [];
+      const next = sanitizeFirestoreData(mergeScoreLists(serverList, cleanLocal, base));
+      tx.set(ref, { list: next });
+      return next;
+    });
+    rememberServerList(tournamentId, key, merged);
+  } catch (err: any) {
+    // Mất mạng: transaction không chạy được offline -> ghi vào cache offline như trước
+    if (err?.code === "unavailable" || err?.code === "failed-precondition") {
+      await setDoc(ref, { list: cleanLocal });
+      return;
+    }
+    throw err;
+  }
+}
+
 /**
  * Helper that performs the actual physical Firestore write
  */
@@ -531,11 +633,11 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
       delete resolvedUpdates.teamAthletes;
     }
     if (hasInputAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_input_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.inputAthletes || []) }));
+      subWrites.push(writeMergedScoreList(id, "inputAthletes", resolvedUpdates.inputAthletes || []));
       delete resolvedUpdates.inputAthletes;
     }
     if (hasTeamInputAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_team_input_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.teamInputAthletes || []) }));
+      subWrites.push(writeMergedScoreList(id, "teamInputAthletes", resolvedUpdates.teamInputAthletes || []));
       delete resolvedUpdates.teamInputAthletes;
     }
     if (hasMasterAthletes) {
@@ -856,6 +958,9 @@ export function subscribeToTournamentDoc(id: string, callback: (tournament: Tour
             payloadData[key] = snap.data()?.auditLog || "";
           } else {
             payloadData[key] = snap.data()?.list || [];
+            if (key in MERGED_SCORE_COLLECTIONS && !snap.metadata.hasPendingWrites) {
+              rememberServerList(id, key, payloadData[key]);
+            }
           }
           fireMergedCallback();
         } else {

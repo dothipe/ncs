@@ -8,7 +8,10 @@
     "build": "tsx generate-android-assets.js && vite build && npx cap copy",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:rules": "firebase emulators:exec --config firebase.test.json --only firestore --project demo-vsc \"node tests/firestore-rules.test.mjs\"",
+    "test:flows": "firebase emulators:exec --config firebase.test.json --only auth,firestore --project ncs-vscs-asia \"cross-env VSC_EMULATOR=1 tsx tests/app-flows.test.ts\"",
+    "test": "npm run test:rules && npm run test:flows"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.0",
@@ -30,11 +33,14 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/express": "^4.17.21",
     "@types/jszip": "^3.4.0",
     "@types/node": "^22.14.0",
     "autoprefixer": "^10.4.21",
+    "cross-env": "^10.1.0",
     "esbuild": "^0.25.0",
+    "firebase-tools": "^15.38.1",
     "sharp": "^0.35.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
