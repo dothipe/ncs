@@ -62,6 +62,7 @@ import { subscribeToVscSystemAthletes, subscribeToVscSystemClubs, subscribeToTou
 import { sendNotification } from "../lib/notificationService";
 import { getLatestAvatar } from "../utils/avatarHelpers";
 import { getVscTitleAndBadge, getChallengeTargetLabel } from "../lib/vscPointsHelper";
+import { settlePkWager } from "../lib/pkSettlement";
 
 // Helper function to convert Facebook short share/video links to standard formats
 const cleanFacebookUrlForEmbed = (url: string): string => {
@@ -523,6 +524,17 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
 
   // Arena state (active match detail view)
   const [activeArenaChallenge, setActiveArenaChallenge] = useState<PKChallenge | null>(null);
+
+  // Tự quyết toán lại điểm cược nếu lần trước bị lỗi mạng (an toàn: mỗi trận chỉ quyết toán 1 lần)
+  useEffect(() => {
+    const c = activeArenaChallenge;
+    if (!c || !currentUser) return;
+    if (c.status !== "completed" || c.type !== "solo_1v1" || !((c.vscWager || 0) > 0)) return;
+    const isParty = c.challengerUid === currentUser.uid || c.opponentUid === currentUser.uid ||
+      (!!c.refereeEmail && c.refereeEmail.toLowerCase() === (currentUser.email || "").toLowerCase());
+    if (!isParty) return;
+    settlePkWager(c.id).catch((err) => console.warn("Quyết toán lại điểm cược VSC thất bại:", err));
+  }, [activeArenaChallenge?.id, activeArenaChallenge?.status, currentUser?.uid]);
 
   // Score editing inside Arena
   const [challengerScoresInput, setChallengerScoresInput] = useState<number[]>([0, 0, 0]);
@@ -1495,7 +1507,8 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
 
       const challengeRef = doc(db, "vsc_pk_challenges", challenge.id);
       await updateDoc(challengeRef, {
-        joinRequests: arrayUnion(requestObj)
+        joinRequests: arrayUnion(requestObj),
+        joinRequestUids: arrayUnion(currentUser.uid)
       });
 
       alert(language === "en"
@@ -1623,7 +1636,8 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
     try {
       const challengeRef = doc(db, "vsc_pk_challenges", challenge.id);
       await updateDoc(challengeRef, {
-        joinRequests: arrayRemove(request)
+        joinRequests: arrayRemove(request),
+        joinRequestUids: arrayRemove(request.uid)
       });
 
       // Send persistent notification to the declined user
@@ -1670,7 +1684,8 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
 
       const challengeRef = doc(db, "vsc_pk_challenges", challenge.id);
       await updateDoc(challengeRef, {
-        joinRequests: arrayRemove(request)
+        joinRequests: arrayRemove(request),
+        joinRequestUids: arrayRemove(request.uid)
       });
       setCancelRequestTarget(null);
     } catch (err) {
@@ -2365,65 +2380,12 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
 
       await updateDoc(challengeRef, updates);
 
-      // Perform VSC Wager points transfer if match completed
-      if (newStatus === "completed" && activeArenaChallenge && activeArenaChallenge.type === "solo_1v1" && activeArenaChallenge.vscWager && activeArenaChallenge.vscWager > 0) {
+      // Quyết toán điểm cược VSC (nguyên tử, chỉ 1 lần, Firestore rules kiểm tra lại người thắng)
+      if (newStatus === "completed" && activeArenaChallenge.type === "solo_1v1" && (activeArenaChallenge.vscWager || 0) > 0) {
         try {
-          const wager = activeArenaChallenge.vscWager;
-          const chScores = finalChallengerScores || [];
-          const opScores = finalOpponentScores || [];
-          const winMechanism = activeArenaChallenge.winMechanism || "by_sets";
-
-          const chSum = chScores.reduce((a: number, b: any) => Number(a) + Number(b), 0);
-          const opSum = opScores.reduce((a: number, b: any) => Number(a) + Number(b), 0);
-
-          let chSetsWon = 0;
-          let opSetsWon = 0;
-          const len = Math.max(chScores.length, opScores.length);
-          for (let i = 0; i < len; i++) {
-            const chS = Number(chScores[i]) || 0;
-            const opS = Number(opScores[i]) || 0;
-            if (chS > opS) chSetsWon++;
-            else if (opS > chS) opSetsWon++;
-          }
-
-          const isBySets = winMechanism === "by_sets";
-          const challengerWin = isBySets ? (chSetsWon > opSetsWon) : (chSum > opSum);
-          const opponentWin = isBySets ? (opSetsWon > chSetsWon) : (opSum > chSum);
-          const draw = isBySets ? (chSetsWon === opSetsWon) : (chSum === opSum);
-
-          if (!draw) {
-            let challengerAth = systemAthletes.find(a => a.id === activeArenaChallenge.challengerAthleteId);
-            if (!challengerAth) {
-              challengerAth = systemAthletes.find(a => a.name?.trim().toLowerCase() === activeArenaChallenge.challengerName?.trim().toLowerCase());
-            }
-
-            let opponentAth = systemAthletes.find(a => a.id === activeArenaChallenge.opponentAthleteId);
-            if (!opponentAth) {
-              opponentAth = systemAthletes.find(a => a.name?.trim().toLowerCase() === activeArenaChallenge.opponentName?.trim().toLowerCase());
-            }
-
-            if (challengerAth && opponentAth) {
-              const chPoints = challengerAth.vscPoints !== undefined ? challengerAth.vscPoints : 0;
-              const opPoints = opponentAth.vscPoints !== undefined ? opponentAth.vscPoints : 0;
-
-              let newChPoints = chPoints;
-              let newOpPoints = opPoints;
-
-              if (challengerWin) {
-                newChPoints = chPoints + wager;
-                newOpPoints = Math.max(0, opPoints - wager);
-              } else if (opponentWin) {
-                newChPoints = Math.max(0, chPoints - wager);
-                newOpPoints = opPoints + wager;
-              }
-
-              const chDocRef = doc(db, "vsc_system_athletes", challengerAth.id);
-              const opDocRef = doc(db, "vsc_system_athletes", opponentAth.id);
-
-              await updateDoc(chDocRef, { vscPoints: newChPoints });
-              await updateDoc(opDocRef, { vscPoints: newOpPoints });
-              console.log(`Successfully transferred ${wager} VSC points inside match completed trigger.`);
-            }
+          const result = await settlePkWager(activeArenaChallenge.id);
+          if (result.status === "skipped" && result.reason !== "draw") {
+            console.warn("Chưa quyết toán điểm cược VSC:", result.reason);
           }
         } catch (vscErr) {
           console.error("Error transferring VSC wager points:", vscErr);

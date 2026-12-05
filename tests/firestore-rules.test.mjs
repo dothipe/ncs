@@ -80,8 +80,9 @@ await t("role-admin user can edit tournament", (async () => {
 
 // PK
 await t("random cannot set PK winner", assertFails(updateDoc(doc(rnd, "vsc_pk_challenges", "pk1"), { scores: { winnerUid: "rnd" }, status: "completed" })));
-await t("random accepts open PK as self", assertSucceeds(updateDoc(doc(rnd, "vsc_pk_challenges", "pk1"), { opponentUid: "rnd", opponentName: "R", status: "accepted", scores: {} })));
 await t("challenger updates own PK", assertSucceeds(updateDoc(doc(c1, "vsc_pk_challenges", "pk1"), { title: "x" })));
+await t("random accepts open PK as self", assertSucceeds(updateDoc(doc(rnd, "vsc_pk_challenges", "pk1"), { opponentUid: "rnd", opponentName: "R", status: "accepted", scores: {} })));
+await t("opponent cannot confirm for challenger", assertFails(updateDoc(doc(rnd, "vsc_pk_challenges", "pk1"), { "scores.challengerConfirm": true })));
 
 // clubs
 await t("random cannot take over club", assertFails(updateDoc(doc(rnd, "vsc_system_clubs", "club1"), { leaderId: "rnd" })));

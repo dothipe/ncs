@@ -3,7 +3,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { Athlete, DistanceConfig, Club } from "../types";
 import { VSCLogo, SlingshotIcon } from "./VSCLogo";
 import { Trophy, Medal, Award, Star, Users, Target, Zap, Shield, TrendingUp, Tv, Share2 } from "lucide-react";
-import { AVATAR_MALE } from "./AthleteManagement";
+import { AVATAR_MALE } from "../utils/avatars";
 import { calculateRounds, getHitCount } from "../utils/qualification";
 import { ChatWidget } from "./ChatWidget";
 

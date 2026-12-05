@@ -1,3 +1,4 @@
+import { stripPrivateList } from "../lib/athletePrivacy";
 import React, { useState, useEffect } from "react";
 import { 
   Settings, 
@@ -525,7 +526,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           knockoutFormat: versusKnockoutFormat,
           semiDrawOption: versusSemiDrawOption,
           groupFinalOption: versusGroupStageFormat === "mini_pk" ? versusGroupFinalOption : "play_final",
-          athletes: versusCupAthletes,
+          athletes: stripPrivateList(versusCupAthletes),
           groups,
           athleteScores: {},
           semiDrawCompleted: false,
@@ -546,9 +547,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         });
 
         await Promise.all([
-          setDoc(doc(db, "vsc_tournament_athletes", activeHistoryId), { list: versusCupAthletes }),
-          setDoc(doc(db, "vsc_tournament_input_athletes", activeHistoryId), { list: versusCupAthletes }),
-          setDoc(doc(db, "vsc_tournament_master_athletes", activeHistoryId), { list: versusCupAthletes }),
+          setDoc(doc(db, "vsc_tournament_athletes", activeHistoryId), { list: stripPrivateList(versusCupAthletes) }),
+          setDoc(doc(db, "vsc_tournament_input_athletes", activeHistoryId), { list: stripPrivateList(versusCupAthletes) }),
+          setDoc(doc(db, "vsc_tournament_master_athletes", activeHistoryId), { list: stripPrivateList(versusCupAthletes) }),
         ]);
 
         setAthletes(versusCupAthletes);

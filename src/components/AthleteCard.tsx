@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useLanguage } from "../context/LanguageContext";
 import { Athlete, DistanceConfig } from "../types";
 import { Check, Edit2, Trash2, Shield, User, Users, Save, X, ChevronUp, ChevronDown, Lock, Unlock } from "lucide-react";
-import { AVATAR_MALE } from "./AthleteManagement";
+import { AVATAR_MALE } from "../utils/avatars";
 import { getHitCount } from "../utils/qualification";
 
 interface AthleteCardProps {

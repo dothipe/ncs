@@ -308,7 +308,9 @@ service cloud.firestore {
                       // Hồ sơ chưa liên kết email: người dùng liên kết vào email của chính mình
                       (existing().get('email', '') == '' && athleteIsMine(incoming()) && !changed().hasAny(['vscPoints'])) ||
                       // Trưởng CLB đồng bộ tên CLB
-                      changed().hasOnly(['team'])
+                      changed().hasOnly(['team']) ||
+                      // Quyết toán cược Solo PK (kiểm tra chéo với vsc_pk_settlements)
+                      (changed().hasOnly(['vscPoints', 'lastPkSettlement']) && pkPointsDeltaOk(documentId))
                     );
 
       allow delete: if isAdmin();
@@ -365,13 +367,71 @@ service cloud.firestore {
 
     // =================================================================
     // PK THÁCH ĐẤU
+    // Solo PK: 2 VĐV tự chấm cho nhau, mỗi người chỉ bấm "xác nhận" của chính mình.
+    // Trọng tài (nếu có) xác nhận thay cả hai. Đủ xác nhận thì trận hoàn thành.
     // =================================================================
+    function isPkReferee(data) {
+      return hasEmail() && data.get('refereeEmail', '') is string &&
+             data.get('refereeEmail', '') != '' && data.get('refereeEmail', '').lower() == myEmail();
+    }
+
     function isPkParty(data) {
       return isSignedIn() && (
         data.get('challengerUid', '') == uid() ||
         data.get('opponentUid', '') == uid() ||
-        (hasEmail() && data.get('refereeEmail', '') is string && data.get('refereeEmail', '').lower() == myEmail())
+        isPkReferee(data)
       );
+    }
+
+    // Field bị khoá sau khi trận đã hoàn thành (chỉ trọng tài/admin sửa được)
+    function pkResultKeys() {
+      return ['scores', 'status', 'vscWager', 'winMechanism', 'setsCount', 'type',
+              'challengerAthleteId', 'opponentAthleteId', 'opponentUid', 'refereeEmail', 'completedAt'];
+    }
+
+    function pkConfirmOk(isCh, isOp, isRef) {
+      let es = existing().get('scores', {});
+      let ns = incoming().get('scores', {});
+      return (ns.get('challengerConfirm', false) == es.get('challengerConfirm', false) ||
+                ns.get('challengerConfirm', false) == false || isCh || isRef) &&
+             (ns.get('opponentConfirm', false) == es.get('opponentConfirm', false) ||
+                ns.get('opponentConfirm', false) == false || isOp || isRef);
+    }
+
+    function pkPartyUpdateOk() {
+      let isCh = existing().get('challengerUid', '') == uid();
+      let isOp = existing().get('opponentUid', '') != '' && existing().get('opponentUid', '') == uid();
+      let isRef = isPkReferee(existing());
+      let status = existing().get('status', 'open');
+      let ns = incoming().get('scores', {});
+      return
+        // Sau khi hoàn thành: khoá kết quả
+        (status != 'completed' || isRef || !changed().hasAny(pkResultKeys())) &&
+        // Chủ kèo không đổi được
+        !changed().hasAny(['challengerUid']) &&
+        // Đối thủ chỉ được gán 1 lần: chính mình nhận kèo, hoặc chủ kèo duyệt người đã xin tham gia
+        (!changed().hasAny(['opponentUid']) || (
+          existing().get('opponentUid', '') == '' && (
+            incoming().opponentUid == uid() ||
+            (isCh && existing().get('joinRequestUids', []).hasAny([incoming().opponentUid]))
+          )
+        )) &&
+        // Trọng tài và mức cược chỉ đổi khi kèo còn mở
+        (!changed().hasAny(['refereeEmail', 'vscWager']) || status == 'open') &&
+        // Mỗi bên chỉ xác nhận phần của mình
+        pkConfirmOk(isCh, isOp, isRef) &&
+        // Chỉ hoàn thành khi đủ 2 xác nhận, hoặc trọng tài xác nhận
+        (incoming().get('status', '') != 'completed' || status == 'completed' || isRef ||
+          (ns.get('challengerConfirm', false) == true && ns.get('opponentConfirm', false) == true));
+    }
+
+    // Người ngoài chỉ được thêm/bớt CHÍNH MÌNH trong danh sách xin tham gia
+    function pkJoinRequestOk() {
+      let before = existing().get('joinRequestUids', []).toSet();
+      let after = incoming().get('joinRequestUids', []).toSet();
+      return changed().hasOnly(['joinRequests', 'joinRequestUids']) &&
+             after.difference(before).hasOnly([uid()]) &&
+             before.difference(after).hasOnly([uid()]);
     }
 
     match /vsc_pk_challenges/{challengeId} {
@@ -381,18 +441,157 @@ service cloud.firestore {
                     (incoming().get('challengerUid', '') == uid() || isAdmin());
 
       allow update: if isSignedIn() && isValidId(challengeId) && (
-                      isAdmin() ||
-                      isPkParty(existing()) ||
-                      // Gửi / huỷ yêu cầu tham gia
-                      changed().hasOnly(['joinRequests']) ||
+                      (isPkParty(existing()) && pkPartyUpdateOk()) ||
+                      pkJoinRequestOk() ||
                       // Nhận kèo đang mở: chỉ được điền chính mình làm đối thủ
                       (existing().get('status', '') == 'open' &&
+                        existing().get('opponentUid', '') == '' &&
                         incoming().get('opponentUid', '') == uid() &&
+                        incoming().get('status', '') == 'accepted' &&
                         changed().hasOnly(['opponentUid', 'opponentName', 'opponentAvatar', 'opponentAthleteId',
-                                           'opponentMembers', 'status', 'scores', 'joinRequests', 'updatedAt']))
+                                           'opponentMembers', 'status', 'scores', 'joinRequests', 'joinRequestUids', 'updatedAt'])) ||
+                      isAdmin()
                     );
 
-      allow delete: if isSignedIn() && (isAdmin() || existing().get('challengerUid', '') == uid());
+      allow delete: if isSignedIn() && (existing().get('challengerUid', '') == uid() || isAdmin());
+    }
+
+    // ---------- Quyết toán điểm cược VSC của Solo PK ----------
+    // Một batch gồm: tạo vsc_pk_settlements/{challengeId} + cộng điểm người thắng + trừ điểm người thua.
+    // Rules tự tính lại người thắng từ bảng điểm (giống hệt logic trong app) nên không thể khai gian.
+    function pkAt(l, i) {
+      return l.size() > i ? l[i] : 0;
+    }
+
+    function pkSign(x) {
+      return x > 0 ? 1 : (x < 0 ? -1 : 0);
+    }
+
+    // Chênh lệch hiệp thứ i (chủ kèo - đối thủ)
+    function pkD(ch, op, i) {
+      return pkAt(ch, i) - pkAt(op, i);
+    }
+
+    // Theo hiệp: cộng dấu chênh lệch từng hiệp (= số hiệp thắng - số hiệp thua). Tối đa 10 hiệp.
+    function pkSetsDiff(ch, op) {
+      return pkSign(pkD(ch, op, 0)) + pkSign(pkD(ch, op, 1)) + pkSign(pkD(ch, op, 2)) + pkSign(pkD(ch, op, 3)) +
+             pkSign(pkD(ch, op, 4)) + pkSign(pkD(ch, op, 5)) + pkSign(pkD(ch, op, 6)) + pkSign(pkD(ch, op, 7)) +
+             pkSign(pkD(ch, op, 8)) + pkSign(pkD(ch, op, 9));
+    }
+
+    // Theo tổng điểm: tổng chênh lệch các hiệp. Tối đa 10 hiệp.
+    function pkTotalDiff(ch, op) {
+      return pkD(ch, op, 0) + pkD(ch, op, 1) + pkD(ch, op, 2) + pkD(ch, op, 3) + pkD(ch, op, 4) +
+             pkD(ch, op, 5) + pkD(ch, op, 6) + pkD(ch, op, 7) + pkD(ch, op, 8) + pkD(ch, op, 9);
+    }
+
+    // 1 = chủ kèo thắng, -1 = đối thủ thắng, 0 = hoà
+    function pkOutcome(c) {
+      let ch = c.scores.get('challengerScores', []);
+      let op = c.scores.get('opponentScores', []);
+      return (ch.size() > 10 || op.size() > 10) ? 0 :
+        pkSign(c.get('winMechanism', 'by_sets') == 'by_sets' ? pkSetsDiff(ch, op) : pkTotalDiff(ch, op));
+    }
+
+    function athletePath(aid) {
+      return /databases/$(database)/documents/vsc_system_athletes/$(aid);
+    }
+
+    function userPath(u) {
+      return /databases/$(database)/documents/users/$(u);
+    }
+
+    // Hồ sơ VĐV phải thuộc đúng tài khoản trong trận (so email)
+    function athleteBelongsTo(aid, u) {
+      return getAfter(athletePath(aid)).data.get('email', '-').lower() ==
+             get(userPath(u)).data.get('email', '+').lower();
+    }
+
+    function pkSettlementValid(cid) {
+      let c = get(/databases/$(database)/documents/vsc_pk_challenges/$(cid)).data;
+      let s = incoming();
+      let outcome = pkOutcome(c);
+      let chAid = c.get('challengerAthleteId', '');
+      let opAid = c.get('opponentAthleteId', '');
+      return c.get('type', '') == 'solo_1v1' &&
+             c.get('status', '') == 'completed' &&
+             c.get('vscWager', 0) is int && c.get('vscWager', 0) > 0 &&
+             c.get('vscWager', 0) <= 1000 &&
+             chAid != '' && opAid != '' && chAid != opAid &&
+             s.challengeId == cid &&
+             s.wager == c.vscWager &&
+             s.createdBy == uid() &&
+             (isPkParty(c) || isAdmin()) &&
+             outcome != 0 &&
+             ((outcome == 1 && s.winnerAthleteId == chAid && s.loserAthleteId == opAid) ||
+              (outcome == -1 && s.winnerAthleteId == opAid && s.loserAthleteId == chAid)) &&
+             athleteBelongsTo(chAid, c.challengerUid) &&
+             athleteBelongsTo(opAid, c.opponentUid) &&
+             getAfter(athletePath(s.winnerAthleteId)).data.get('lastPkSettlement', '') == cid &&
+             getAfter(athletePath(s.loserAthleteId)).data.get('lastPkSettlement', '') == cid;
+    }
+
+    match /vsc_pk_settlements/{challengeId} {
+      allow read: if true;
+      allow create: if isSignedIn() && isValidId(challengeId) && pkSettlementValid(challengeId);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Cộng/trừ điểm VSC của VĐV trong cùng batch quyết toán
+    function pkPointsDeltaOk(aid) {
+      let cid = incoming().get('lastPkSettlement', '');
+      let sPath = /databases/$(database)/documents/vsc_pk_settlements/$(cid);
+      let before = existing().get('vscPoints', 0);
+      return isValidId(cid) &&
+             !exists(sPath) && existsAfter(sPath) &&
+             (
+               (getAfter(sPath).data.winnerAthleteId == aid &&
+                 incoming().vscPoints == before + getAfter(sPath).data.wager) ||
+               (getAfter(sPath).data.loserAthleteId == aid &&
+                 incoming().vscPoints == (before > getAfter(sPath).data.wager ? before - getAfter(sPath).data.wager : 0))
+             );
+    }
+
+    // =================================================================
+    // THÔNG TIN RIÊNG TƯ VĐV (CCCD, ngày sinh)
+    // Chỉ VĐV chính chủ, admin hệ thống, BTC / sub-admin của giải đó được xem
+    // =================================================================
+    function privateAthleteOk(data) {
+      return data.keys().hasOnly(['idCard', 'dob', 'email']) &&
+             data.get('idCard', '') is string && data.get('idCard', '').size() <= 40 &&
+             data.get('dob', '') is string && data.get('dob', '').size() <= 40 &&
+             data.get('email', '') is string && data.get('email', '').size() <= 200;
+    }
+
+    match /vsc_athlete_private/{athleteId} {
+      allow read: if isAdmin() ||
+                  (hasEmail() && exists(athletePath(athleteId)) && athleteIsMine(get(athletePath(athleteId)).data));
+      allow create, update: if isSignedIn() && athleteId.size() <= 128 && privateAthleteOk(incoming()) && (
+                  isAdmin() ||
+                  (existsAfter(athletePath(athleteId)) && athleteIsMine(getAfter(athletePath(athleteId)).data))
+                );
+      allow delete: if isAdmin();
+    }
+
+    match /vsc_tournament_private/{tid}/athletes/{athleteId} {
+      allow read: if canManageTour(tid) || athleteIsMine(resource.data);
+      allow create: if isSignedIn() && athleteId.size() <= 128 && privateAthleteOk(incoming()) && (
+                  canManageTour(tid) || (tourExists(tid) && athleteIsMine(incoming()))
+                );
+      allow update: if isSignedIn() && privateAthleteOk(incoming()) && (
+                  canManageTour(tid) || (athleteIsMine(incoming()) && athleteIsMine(existing()))
+                );
+      allow delete: if canManageTour(tid);
+    }
+
+    match /vsc_user_private/{userId} {
+      allow read: if isSignedIn() && (uid() == userId || isAdmin());
+      allow create, update: if isSignedIn() && (uid() == userId || isAdmin()) &&
+                  incoming().keys().hasOnly(['cccd', 'birthDate']) &&
+                  incoming().get('cccd', '') is string && incoming().get('cccd', '').size() <= 40 &&
+                  incoming().get('birthDate', '') is string && incoming().get('birthDate', '').size() <= 40;
+      allow delete: if isSignedIn() && (uid() == userId || isAdmin());
     }
 
     // =================================================================
