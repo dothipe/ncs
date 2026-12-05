@@ -38,6 +38,7 @@ import {
   Eye,
   GripVertical
 } from "lucide-react";
+import { compressImage } from "../utils/imageCompress";
 
 interface AthleteManagementProps {
   athletes: Athlete[];
@@ -77,63 +78,8 @@ export function deduplicateAthletes(list: Athlete[]): Athlete[] {
 }
 
 
-const PRESET_AVATARS = [
-  AVATAR_MALE,
-  AVATAR_FEMALE
-];
-
-const compressImage = (base64Str: string, maxWidth = 150, maxHeight = 150): Promise<string> => {
-  return new Promise((resolve) => {
-    if (!base64Str || !base64Str.startsWith("data:image")) {
-      resolve(base64Str);
-      return;
-    }
-    const img = new Image();
-    img.src = base64Str;
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      let width = img.width;
-      let height = img.height;
-      if (width > height) {
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
-        }
-      } else {
-        if (height > maxHeight) {
-          width = Math.round((width * maxHeight) / height);
-          height = maxHeight;
-        }
-      }
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.75));
-      } else {
-        resolve(base64Str);
-      }
-    };
-    img.onerror = () => {
-      resolve(base64Str);
-    };
-  });
-};
-
-const PRESET_COUNTRIES = [
-  { code: "VN", name: "Việt Nam", emoji: "🇻🇳" },
-  { code: "TH", name: "Thái Lan", emoji: "🇹🇭" },
-  { code: "LA", name: "Lào", emoji: "🇱🇦" },
-  { code: "KH", name: "Campuchia", emoji: "🇰🇭" },
-  { code: "SG", name: "Singapore", emoji: "🇸🇬" },
-  { code: "MY", name: "Malaysia", emoji: "🇲🇾" },
-  { code: "ID", name: "Indonesia", emoji: "🇮🇩" },
-  { code: "JP", name: "Nhật Bản", emoji: "🇯🇵" },
-  { code: "KR", name: "Hàn Quốc", emoji: "🇰🇷" },
-  { code: "US", name: "Hoa Kỳ", emoji: "🇺🇸" },
-  { code: "OTHER", name: "Khác (Tự nhập)", emoji: "🌐" }
-];
+import { PRESET_AVATARS } from "../utils/avatars";
+import { PRESET_COUNTRIES } from "../utils/countries";
 
 export const AthleteManagement: React.FC<AthleteManagementProps> = ({ 
   athletes, 
