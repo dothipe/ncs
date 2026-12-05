@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { Athlete, DistanceConfig } from "../types";
 import { Trophy, Medal, Award, Search, ArrowUpDown, Building, Info } from "lucide-react";
-import { AVATAR_MALE } from "./AthleteManagement";
+import { AVATAR_MALE } from "../utils/avatars";
 import { calculateRounds } from "../utils/qualification";
 import { subscribeToVscSystemAthletes } from "../lib/firebaseService";
 

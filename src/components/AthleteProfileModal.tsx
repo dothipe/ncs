@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Athlete, MatchHistoryItem, PKChallenge } from "../types";
 import { User, X, FileText, Lock, Award, MessageSquare } from "lucide-react";
-import { AVATAR_MALE } from "./AthleteManagement";
+import { AVATAR_MALE } from "../utils/avatars";
 import { getHitCount } from "../utils/qualification";
 import { db, collection, query, orderBy, onSnapshot } from "../firebase";
 import { getVscTitleAndBadge } from "../lib/vscPointsHelper";

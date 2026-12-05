@@ -44,45 +44,16 @@ import {
 import { DistanceConfig, Athlete, MatchHistoryItem, StoredAthleteList, Club, VSC_DEFAULT_LOGO } from "./types";
 import { useLanguage } from "./context/LanguageContext";
 import { showToast } from "./utils/toast";
-import { AthleteCard } from "./components/AthleteCard";
-import { Leaderboard } from "./components/Leaderboard";
-import { ScoringWorkspace } from "./components/ScoringWorkspace";
-import { InputScoresWorkspace } from "./components/InputScoresWorkspace";
-import { TeamLeaderboard } from "./components/TeamLeaderboard";
-import { AthleteManagement } from "./components/AthleteManagement";
-import { SettingsPanel } from "./components/SettingsPanel";
-import { TournamentExecutionHub } from "./components/TournamentExecutionHub";
-import { TournamentRegistrationView } from "./components/TournamentRegistrationView";
-import { VersusTournamentHub } from "./components/VersusTournamentHub";
-import { HistoryPanel } from "./components/HistoryPanel";
-import { MainDashboard } from "./components/MainDashboard";
-import { ExportModal } from "./components/ExportModal";
-import { LiveBoard } from "./components/LiveBoard";
 import { VSCLogo, SlingshotIcon } from "./components/VSCLogo";
 
 // Firebase imports
 import { auth, db, doc, onSnapshot } from "./firebase";
 import { subscribeToTournamentDoc, updateOnlineTournament, TournamentData, subscribeToTournamentsList, createOnlineTournament, subscribeToVscSystemClubs, saveVscSystemClub, deleteVscSystemClub, getFriendlyErrorMessage, subscribeToVscSystemAthletes } from "./lib/firebaseService";
-import { AthleteProfileModal } from "./components/AthleteProfileModal";
 import { AuthModal } from "./components/AuthModal";
-import { VscProfileRegistrationModal } from "./components/VscProfileRegistrationModal";
-import { OnlineTournamentsPanel } from "./components/OnlineTournamentsPanel";
-import { ControlPanel } from "./components/ControlPanel";
-import { MemberManagementPanel } from "./components/MemberManagementPanel";
-import { VscSystemDirectory } from "./components/VscSystemDirectory";
-import { VscSystemClubsDirectory } from "./components/VscSystemClubsDirectory";
-import { PublishDraftModal } from "./components/PublishDraftModal";
 import { HeaderNavigation } from "./components/HeaderNavigation";
 import { MobileBottomNav } from "./components/MobileBottomNav";
 import { SportiveFooter } from "./components/SportiveFooter";
-import { LeaderboardView } from "./components/LeaderboardView";
-import { SettingsView } from "./components/SettingsView";
 import { HomeView } from "./components/HomeView";
-import { DashboardView } from "./components/DashboardView";
-import { HistoryView } from "./components/HistoryView";
-import { AdminQltvView } from "./components/AdminQltvView";
-import { PkLobbyView } from "./components/PkLobbyView";
-import { GuidesView } from "./components/GuidesView";
 import { DirectMessageWidget } from "./components/DirectMessageWidget";
 import {
   CompetitionModeSelectionModal,
@@ -114,6 +85,29 @@ import {
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import { useTournamentCalculations } from "./hooks/useTournamentCalculations";
 import { useTournamentDatabase } from "./hooks/useTournamentDatabase";
+import { lazyNamed } from "./utils/lazyComponent";
+
+// Các màn hình lớn được tải theo nhu cầu để app mở nhanh hơn
+const ScoringWorkspace = lazyNamed<typeof import("./components/ScoringWorkspace").ScoringWorkspace>(() => import("./components/ScoringWorkspace"), "ScoringWorkspace");
+const InputScoresWorkspace = lazyNamed<typeof import("./components/InputScoresWorkspace").InputScoresWorkspace>(() => import("./components/InputScoresWorkspace"), "InputScoresWorkspace");
+const TournamentExecutionHub = lazyNamed<typeof import("./components/TournamentExecutionHub").TournamentExecutionHub>(() => import("./components/TournamentExecutionHub"), "TournamentExecutionHub");
+const TournamentRegistrationView = lazyNamed<typeof import("./components/TournamentRegistrationView").TournamentRegistrationView>(() => import("./components/TournamentRegistrationView"), "TournamentRegistrationView");
+const VersusTournamentHub = lazyNamed<typeof import("./components/VersusTournamentHub").VersusTournamentHub>(() => import("./components/VersusTournamentHub"), "VersusTournamentHub");
+const ExportModal = lazyNamed<typeof import("./components/ExportModal").ExportModal>(() => import("./components/ExportModal"), "ExportModal");
+const LiveBoard = lazyNamed<typeof import("./components/LiveBoard").LiveBoard>(() => import("./components/LiveBoard"), "LiveBoard");
+const ControlPanel = lazyNamed<typeof import("./components/ControlPanel").ControlPanel>(() => import("./components/ControlPanel"), "ControlPanel");
+const VscSystemDirectory = lazyNamed<typeof import("./components/VscSystemDirectory").VscSystemDirectory>(() => import("./components/VscSystemDirectory"), "VscSystemDirectory");
+const VscSystemClubsDirectory = lazyNamed<typeof import("./components/VscSystemClubsDirectory").VscSystemClubsDirectory>(() => import("./components/VscSystemClubsDirectory"), "VscSystemClubsDirectory");
+const PublishDraftModal = lazyNamed<typeof import("./components/PublishDraftModal").PublishDraftModal>(() => import("./components/PublishDraftModal"), "PublishDraftModal");
+const LeaderboardView = lazyNamed<typeof import("./components/LeaderboardView").LeaderboardView>(() => import("./components/LeaderboardView"), "LeaderboardView");
+const SettingsView = lazyNamed<typeof import("./components/SettingsView").SettingsView>(() => import("./components/SettingsView"), "SettingsView");
+const DashboardView = lazyNamed<typeof import("./components/DashboardView").DashboardView>(() => import("./components/DashboardView"), "DashboardView");
+const HistoryView = lazyNamed<typeof import("./components/HistoryView").HistoryView>(() => import("./components/HistoryView"), "HistoryView");
+const AdminQltvView = lazyNamed<typeof import("./components/AdminQltvView").AdminQltvView>(() => import("./components/AdminQltvView"), "AdminQltvView");
+const PkLobbyView = lazyNamed<typeof import("./components/PkLobbyView").PkLobbyView>(() => import("./components/PkLobbyView"), "PkLobbyView");
+const GuidesView = lazyNamed<typeof import("./components/GuidesView").GuidesView>(() => import("./components/GuidesView"), "GuidesView");
+const AthleteProfileModal = lazyNamed<typeof import("./components/AthleteProfileModal").AthleteProfileModal>(() => import("./components/AthleteProfileModal"), "AthleteProfileModal");
+const VscProfileRegistrationModal = lazyNamed<typeof import("./components/VscProfileRegistrationModal").VscProfileRegistrationModal>(() => import("./components/VscProfileRegistrationModal"), "VscProfileRegistrationModal");
 
 // PublishDraftModal is imported from "./components/PublishDraftModal"
 

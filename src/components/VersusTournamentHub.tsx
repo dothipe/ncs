@@ -45,7 +45,6 @@ import {
   serverTimestamp 
 } from "firebase/firestore";
 import { db, auth } from "../firebase";
-import * as XLSX from "xlsx";
 import { subscribeToVscSystemAthletes, subscribeToVscSystemClubs, getUserProfileByEmail, findLinkedEmailAndAvatarForAthlete } from "../lib/firebaseService";
 import { VIETNAM_PROVINCES } from "../utils/provinces";
 
@@ -704,8 +703,9 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
+        const XLSX = await import("xlsx");
         const bstr = evt.target?.result;
         const workbook = XLSX.read(bstr, { type: "binary" });
         const wsname = workbook.SheetNames[0];

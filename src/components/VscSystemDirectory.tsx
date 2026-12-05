@@ -38,7 +38,7 @@ import {
   Info,
   Share2
 } from "lucide-react";
-import { AVATAR_MALE, AVATAR_FEMALE } from "./AthleteManagement";
+import { AVATAR_MALE, AVATAR_FEMALE } from "../utils/avatars";
 import { getHitCount } from "../utils/qualification";
 
 const compressImage = (base64Str: string, maxWidth = 180, maxHeight = 180): Promise<string> => {
