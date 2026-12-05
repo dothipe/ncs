@@ -2,7 +2,7 @@
  * Kiểm thử logic tính điểm lõi (src/utils/qualification.ts) — chạy nhanh, không cần emulator.
  * Chạy: npx tsx tests/scoring.test.ts
  */
-import { calculateRounds, getHitCount } from "../src/utils/qualification";
+import { calculateRounds, getHitCount, calculateTeamRounds, readHitCount } from "../src/utils/qualification";
 
 let pass = 0, fail = 0;
 const out: string[] = [];
@@ -50,6 +50,39 @@ check("Solo xong: người solo cao hơn đi tiếp", decided[1].qualifiedIds.in
 // VĐV bỏ thi không được xếp
 const r3 = calculateRounds([ath("A", { d1: [T] }), ath("Z", { d1: [T] }, { status: "Bỏ thi" })], [d1], 1);
 check("VĐV bỏ thi không vào vòng", !r3[0].qualifiedIds.includes("Z"));
+
+
+// ===== ĐỒNG ĐỘI =====
+check("readHitCount chế độ nhập số", readHitCount([6], true) === 6 && readHitCount([T, T, F], false) === 2);
+const td1 = { id: "t1", distance: "10m", multiplier: 2, isElimination: true, eliminationType: "count", eliminationValue: 2 } as any;
+const td2 = { id: "t2", distance: "15m", multiplier: 1, isCumulative: true } as any;
+const team = (id: string, t: string, s1: any[], s2: any[] = [], extra: any = {}) => ath(id, { t1: s1, t2: s2 }, { team: t, ...extra });
+const tr = calculateTeamRounds([
+  team("a1", "A", [T, T], [T]), team("a2", "A", [T, F], [T]),
+  team("b1", "B", [T, F], [T]), team("b2", "B", [F, F], [F]),
+  team("c1", "C", [T, T], [F]), team("c2", "C", [T, T], [F]),
+], [td1, td2], { isDirectMode: false, effectiveShotsCount: 2 });
+check("Đồng đội: điểm vòng = tổng trúng x hệ số", tr[0].scores.A.roundScore === 6 && tr[0].scores.C.roundScore === 8);
+check("Đồng đội: 2 đội cao nhất đi tiếp, đội thấp bị loại", tr[0].eliminatedTeams.join() === "B" && tr[1].qualifiedTeams.sort().join() === "A,C",
+  JSON.stringify({ e: tr[0].eliminatedTeams, q: tr[1].qualifiedTeams }));
+check("Đồng đội: cộng dồn sang vòng sau", tr[1].scores.A.displayScore === 8 && tr[1].scores.C.displayScore === 8);
+check("Đồng đội: đội đã bị loại không còn ở vòng sau", !tr[1].scores.B);
+
+// Hoà ranh giới, solo phân định nhưng vẫn còn hoà một phần: đội solo cao nhất phải được giữ lại
+const ts = { id: "t1", distance: "10m", multiplier: 1, isElimination: true, eliminationType: "count", eliminationValue: 2, isSolo: true } as any;
+const trs = calculateTeamRounds([
+  team("x1", "X", [T], [], { soloHits: { t1: 5 } }),
+  team("y1", "Y", [T], [], { soloHits: { t1: 2 } }),
+  team("z1", "Z", [T], [], { soloHits: { t1: 2 } }),
+], [ts, td2], { isDirectMode: false, effectiveShotsCount: 1 });
+check("Đồng đội solo: đội thắng solo rõ ràng vẫn đi tiếp khi 2 đội kia phải solo lại",
+  trs[1].qualifiedTeams.includes("X") && (trs[0].pendingResoloTeams || []).sort().join() === "Y,Z",
+  JSON.stringify({ q: trs[1].qualifiedTeams, re: trs[0].pendingResoloTeams }));
+
+// Loại theo phần trăm: 50% của 4 đội = 2 đội
+const tp = { id: "t1", distance: "10m", multiplier: 1, isElimination: true, eliminationType: "percent", eliminationValue: 50 } as any;
+const trp = calculateTeamRounds([team("p", "P", [T, T]), team("q", "Q", [T, F]), team("r", "R", [F, F]), team("s", "S", [T, T, T].slice(0, 2))], [tp, td2], { isDirectMode: false, effectiveShotsCount: 2 });
+check("Đồng đội: loại theo % (50% của 4 đội còn 2)", trp[1].qualifiedTeams.length === 2, JSON.stringify(trp[1].qualifiedTeams));
 
 console.log(out.join("\n"));
 console.log(`\n${pass} đạt, ${fail} lỗi`);

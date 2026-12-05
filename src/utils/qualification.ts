@@ -312,3 +312,271 @@ export function calculateRounds(
 
   return results;
 }
+
+/** Đọc số phát trúng: chế độ nhập số (1 ô) thì lấy số đã nhập, còn lại đếm phát trúng. */
+export function readHitCount(hits: any[] | undefined | null, isDirectMode: boolean): number {
+  if (!hits) return 0;
+  if (isDirectMode && hits[0] !== null && hits[0] !== undefined) {
+    const parsed = Number(hits[0]);
+    return isNaN(parsed) ? 0 : parsed;
+  }
+  return getHitCount(hits);
+}
+
+export interface TeamRoundOptions {
+  isDirectMode: boolean;
+  teamDirectMaxPoints?: number;
+  effectiveShotsCount: number;
+  /** Ghi đè mức điểm tối đa dùng để tính % chính xác (mặc định: teamDirectMaxPoints khi ở chế độ nhập số). */
+  accuracyMaxPoints?: number;
+}
+
+/**
+ * Tính điểm và loại theo vòng cho thi đấu ĐỒNG ĐỘI (dùng chung cho mọi màn hình:
+ * bảng xếp hạng đồng đội, bảng LED, xuất ảnh, trang chủ, điều hành giải).
+ */
+export function calculateTeamRounds(activeAthletes: Athlete[], distances: DistanceConfig[], opts: TeamRoundOptions): any[] {
+  const { isDirectMode, effectiveShotsCount } = opts;
+  const maxPts = opts.accuracyMaxPoints !== undefined ? opts.accuracyMaxPoints : (isDirectMode ? opts.teamDirectMaxPoints : undefined);
+  const usePoints = maxPts !== undefined && maxPts > 0;
+  const results: any[] = [];
+  const teamCumulativeScores: Record<string, number> = {};
+  const teamCumulativeHits: Record<string, number> = {};
+
+  const activeTeams = Array.from(new Set(activeAthletes.map((a) => {
+    const raw = a.team.trim();
+    return raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
+  }))) as string[];
+
+  for (let r = 0; r < distances.length; r++) {
+    const dist = distances[r];
+    const teamRoundScores: Record<string, {
+      roundHits: number;
+      roundScore: number;
+      cumulativeHits: number;
+      cumulativeScore: number;
+      displayScore: number;
+      accuracy: number;
+      displayScoreWithSolo: number;
+      hasUnshotMember: boolean;
+      hasAnySoloEntered: boolean;
+      teamSoloHits: number;
+    }> = {};
+
+    const currentRoundTeams = Array.from(new Set(activeAthletes.map((a) => {
+      const raw = a.team.trim();
+      return raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
+    }))).filter((tName) => activeTeams.includes(tName as string)) as string[];
+
+    currentRoundTeams.forEach((teamName: string) => {
+      const members = activeAthletes.filter((a) => {
+        const raw = a.team.trim();
+        const t = raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
+        return t === teamName;
+      });
+
+      const activeMembers = members.filter(memb => memb.status !== "Bỏ thi");
+
+      // Check if any active sibling has not shot in this round at all
+      const hasUnshotMember = activeMembers.some((memb) => {
+        const hits = memb.scores[dist.id] || [];
+        return !hits || hits.length === 0 || hits.every((v) => v === null || v === undefined);
+      });
+
+      let roundHits = 0;
+      let totalSoloHits = 0;
+      let hasAnySoloEntered = false;
+
+      activeMembers.forEach((memb) => {
+        const hits = memb.scores[dist.id] || [];
+        roundHits += readHitCount(hits, isDirectMode);
+        const soloVal = memb.soloHits?.[dist.id];
+        if (soloVal !== undefined && soloVal !== null) {
+          totalSoloHits += soloVal;
+          hasAnySoloEntered = true;
+        }
+      });
+
+      const roundScore = roundHits * dist.multiplier;
+      const prevScore = teamCumulativeScores[teamName] || 0;
+      const prevHits = teamCumulativeHits[teamName] || 0;
+
+      const currCumulativeScore = prevScore + roundScore;
+      const currCumulativeHits = prevHits + roundHits;
+
+      teamCumulativeScores[teamName] = currCumulativeScore;
+      teamCumulativeHits[teamName] = currCumulativeHits;
+
+      const displayScore = dist.isCumulative ? currCumulativeScore : roundScore;
+      const displayHits = dist.isCumulative ? currCumulativeHits : roundHits;
+
+      let accuracy = 0;
+      let totalPossPoints = 0;
+      let totalPossShots = 0;
+
+      activeMembers.forEach((memb) => {
+        if (dist.isCumulative) {
+          for (let i = 0; i <= r; i++) {
+            const distI = distances[i];
+            const wasShot = memb.scores[distI.id] && memb.scores[distI.id].length > 0 && memb.scores[distI.id].some(v => v !== null && v !== undefined);
+            if (wasShot) {
+              if (usePoints) {
+                totalPossPoints += (maxPts as number) * distI.multiplier;
+              } else {
+                totalPossShots += effectiveShotsCount;
+              }
+            }
+          }
+        } else {
+          const wasShot = memb.scores[dist.id] && memb.scores[dist.id].length > 0 && memb.scores[dist.id].some(v => v !== null && v !== undefined);
+          if (wasShot) {
+            if (usePoints) {
+              totalPossPoints += (maxPts as number) * dist.multiplier;
+            } else {
+              totalPossShots += effectiveShotsCount;
+            }
+          } else {
+            if (usePoints) {
+              totalPossPoints += (maxPts as number) * dist.multiplier;
+            } else {
+              totalPossShots += effectiveShotsCount;
+            }
+          }
+        }
+      });
+
+      if (usePoints) {
+        if (totalPossPoints === 0) {
+          totalPossPoints = activeMembers.length * (maxPts as number) * dist.multiplier;
+        }
+        accuracy = totalPossPoints > 0 ? (displayScore / totalPossPoints) * 100 : 0;
+      } else {
+        if (totalPossShots === 0) {
+          const totalShotsCountInRounds = dist.isCumulative ? (r + 1) * effectiveShotsCount : effectiveShotsCount;
+          totalPossShots = activeMembers.length * totalShotsCountInRounds;
+        }
+        accuracy = totalPossShots > 0 ? (displayHits / totalPossShots) * 100 : 0;
+      }
+
+      const displayScoreWithSolo = displayScore + (totalSoloHits * 0.001);
+
+      teamRoundScores[teamName] = {
+        roundHits,
+        roundScore,
+        cumulativeHits: currCumulativeHits,
+        cumulativeScore: currCumulativeScore,
+        displayScore,
+        accuracy,
+        displayScoreWithSolo,
+        hasUnshotMember,
+        hasAnySoloEntered,
+        teamSoloHits: totalSoloHits,
+      };
+    });
+
+    let nextRoundTeams: string[] = [];
+    let currentRoundEliminatedTeams: string[] = [];
+    let roundPendingSoloTeams: string[] = [];
+    let roundResoloTeams: string[] = [];
+
+    if (dist.isElimination) {
+      const sortedTeams = [...currentRoundTeams].sort((tA: string, tB: string) => {
+        const scoreA = teamRoundScores[tA]?.displayScoreWithSolo || 0;
+        const scoreB = teamRoundScores[tB]?.displayScoreWithSolo || 0;
+        if (scoreB !== scoreA) {
+          return scoreB - scoreA;
+        }
+        const accA = teamRoundScores[tA]?.accuracy || 0;
+        const accB = teamRoundScores[tB]?.accuracy || 0;
+        return accB - accA;
+      });
+
+      let N = sortedTeams.length;
+      const elimVal = dist.eliminationValue || 0;
+
+      if (dist.eliminationType === "count" || dist.eliminationType === "fixed") {
+        N = Math.min(sortedTeams.length, elimVal);
+      } else {
+        N = Math.max(1, Math.round(sortedTeams.length * (elimVal / 100)));
+      }
+
+      if (sortedTeams.length <= N) {
+        nextRoundTeams = [...sortedTeams];
+        currentRoundEliminatedTeams = [];
+      } else {
+        const cutoffBaseScore = teamRoundScores[sortedTeams[N - 1]]?.displayScore || 0;
+
+        const sures = sortedTeams.filter((t) => (teamRoundScores[t]?.displayScore || 0) > cutoffBaseScore);
+        const contenders = sortedTeams.filter((t) => (teamRoundScores[t]?.displayScore || 0) === cutoffBaseScore);
+        const purelyEliminated = sortedTeams.filter((t) => (teamRoundScores[t]?.displayScore || 0) < cutoffBaseScore);
+
+        const slotsLeft = N - sures.length;
+
+        const anyTeamUnfinished = currentRoundTeams.some((t) => teamRoundScores[t]?.hasUnshotMember);
+
+        if (anyTeamUnfinished) {
+          nextRoundTeams = [...currentRoundTeams];
+          currentRoundEliminatedTeams = [];
+        } else {
+          if (dist.isSolo && slotsLeft > 0 && slotsLeft < contenders.length) {
+            const finishedContendersWithNoSolo = contenders.filter((t) => !teamRoundScores[t]?.hasAnySoloEntered);
+            roundPendingSoloTeams = [...finishedContendersWithNoSolo];
+
+            if (finishedContendersWithNoSolo.length > 0) {
+              nextRoundTeams = [...sures, ...contenders];
+              currentRoundEliminatedTeams = [];
+            } else {
+              const contendersWithSolo = contenders.map((t) => ({
+                id: t,
+                soloHits: teamRoundScores[t]?.teamSoloHits || 0,
+              }));
+
+              contendersWithSolo.sort((a, b) => b.soloHits - a.soloHits);
+
+              const winnerScoreBoundary = contendersWithSolo[slotsLeft - 1].soloHits;
+              const loserScoreBoundary = contendersWithSolo[slotsLeft].soloHits;
+
+              if (winnerScoreBoundary === loserScoreBoundary) {
+                const resoloCandidates = contendersWithSolo.filter((c) => c.soloHits === winnerScoreBoundary).map((c) => c.id);
+                roundResoloTeams = resoloCandidates;
+
+                const surelySoloPassed = contendersWithSolo.filter((c) => c.soloHits > winnerScoreBoundary).map((c) => c.id);
+                const surelySoloFailed = contendersWithSolo.filter((c) => c.soloHits < winnerScoreBoundary).map((c) => c.id);
+
+                nextRoundTeams = [...sures, ...surelySoloPassed, ...resoloCandidates];
+                currentRoundEliminatedTeams = [...surelySoloFailed, ...purelyEliminated];
+              } else {
+                const soloPassed = contendersWithSolo.slice(0, slotsLeft).map((c) => c.id);
+                const soloFailed = contendersWithSolo.slice(slotsLeft).map((c) => c.id);
+
+                nextRoundTeams = [...sures, ...soloPassed];
+                currentRoundEliminatedTeams = [...soloFailed, ...purelyEliminated];
+              }
+            }
+          } else {
+            nextRoundTeams = [...sures, ...contenders];
+            currentRoundEliminatedTeams = [...purelyEliminated];
+          }
+        }
+      }
+    } else {
+      nextRoundTeams = [...currentRoundTeams];
+      currentRoundEliminatedTeams = [];
+    }
+
+    results.push({
+      distance: dist,
+      roundIndex: r,
+      qualifiedTeams: [...currentRoundTeams],
+      eliminatedTeams: currentRoundEliminatedTeams,
+      pendingSoloTeams: roundPendingSoloTeams,
+      pendingResoloTeams: roundResoloTeams,
+      scores: teamRoundScores,
+    });
+
+    activeTeams.length = 0;
+    activeTeams.push(...nextRoundTeams);
+  }
+
+  return results;
+}
