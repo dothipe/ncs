@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --config firebase.test.json --only firestore --project demo-vsc \"node tests/firestore-rules.test.mjs\"",
     "test:flows": "firebase emulators:exec --config firebase.test.json --only auth,firestore --project ncs-vscs-asia \"cross-env VSC_EMULATOR=1 tsx tests/app-flows.test.ts\"",
-    "test": "npm run test:rules && npm run test:flows"
+    "test": "npm run test:scoring && npm run test:rules && npm run test:flows",
+    "test:scoring": "tsx tests/scoring.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.0",
