@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Athlete, DistanceConfig, Club } from "../types";
-import { calculateRounds, getHitCount, calculateTeamRounds } from "../utils/qualification";
+import { calculateRounds, getHitCount, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
 import { SmartGuideTrigger } from "./GuidesView";
 import { 
   X, 
@@ -955,71 +955,8 @@ export const LiveBoard: React.FC<LiveBoardProps> = ({
 
 
   const activeTeamScores = useMemo(() => {
-    const scores: Record<string, number> = {};
-    const hasMaxRoundScoreConf = activeTeamDistances.some(d => d.isMaxRoundScore);
-
-    resolvedTeamAthletes.forEach((athlete) => {
-      const rawTeam = athlete.team.trim();
-      const teamName = rawTeam === "" ? "VĐV Tự Do (Không Đội)" : rawTeam;
-
-      let personalScore = 0;
-      let personalSolo = 0;
-
-      if (hasMaxRoundScoreConf) {
-        let maxScore = -1;
-        let maxSoloHits = 0;
-        activeTeamDistances.forEach((distance, rIdx) => {
-          const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-          if (isQualified) {
-            const hits = athlete.scores[distance.id] || [];
-            const hitCount = getHitCount(hits);
-            const score = hitCount * distance.multiplier;
-            const soloVal = athlete.soloHits?.[distance.id];
-            const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-
-            if (score > maxScore) {
-              maxScore = score;
-              maxSoloHits = soloHitsNum;
-            }
-          }
-        });
-        personalScore = maxScore >= 0 ? maxScore : 0;
-        personalSolo = maxSoloHits;
-      } else {
-        const lastRound = activeTeamDistances[activeTeamDistances.length - 1];
-        if (lastRound && !lastRound.isCumulative) {
-          // Independent mode: only calculate for the active (last) round
-          const isQualified = (activeTeamDistances.length - 1) === 0 || (teamRoundResults[activeTeamDistances.length - 1]?.qualifiedTeams.includes(teamName));
-          if (isQualified) {
-            const hits = athlete.scores[lastRound.id] || [];
-            const hitCount = getHitCount(hits);
-            personalScore = hitCount * lastRound.multiplier;
-
-            const soloVal = athlete.soloHits?.[lastRound.id];
-            const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-            personalSolo = soloHitsNum;
-          }
-        } else {
-          // Cumulative mode: sum up all qualified rounds
-          activeTeamDistances.forEach((distance, rIdx) => {
-            const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-            if (isQualified) {
-              const hits = athlete.scores[distance.id] || [];
-              const hitCount = getHitCount(hits);
-              personalScore += hitCount * distance.multiplier;
-
-              const soloVal = athlete.soloHits?.[distance.id];
-              const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-              personalSolo += soloHitsNum;
-            }
-          });
-        }
-      }
-
-      scores[teamName] = (scores[teamName] || 0) + personalScore + (personalSolo * 0.001);
-    });
-    return scores;
-  }, [resolvedTeamAthletes, activeTeamDistances, teamRoundResults]);
+    return calculateTeamTotals(resolvedTeamAthletes, activeTeamDistances, teamRoundResults, { isDirectMode: isTeamDirectMode, hasAnyPrimary, primaryOnlyInSum: false });
+  }, [resolvedTeamAthletes, activeTeamDistances, teamRoundResults, isTeamDirectMode, hasAnyPrimary]);
 
   const teamRanks = useMemo(() => {
     const teamStats: Record<string, { survivalVal: number; score: number }> = {};

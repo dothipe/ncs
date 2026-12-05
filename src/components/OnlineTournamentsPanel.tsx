@@ -39,7 +39,7 @@ import {
   Shield
 } from "lucide-react";
 import { Athlete, DistanceConfig, VSC_DEFAULT_LOGO } from "../types";
-import { getHitCount, calculateRounds, calculateTeamRounds } from "../utils/qualification";
+import { getHitCount, calculateRounds, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
 
 interface OnlineTournamentsPanelProps {
   isGlobalAdmin?: boolean;
@@ -808,74 +808,11 @@ export const OnlineTournamentsPanel: React.FC<OnlineTournamentsPanelProps> = ({
     const teamRoundResults: any[] = calculateTeamRounds(resolvedTeamAthletes, activeTeamDistances, { isDirectMode: isTeamDirectMode, teamDirectMaxPoints, effectiveShotsCount: activeTeamShotsCount });
 
     // 2. Active team scores
-    const activeTeamScores: Record<string, number> = {};
-    const hasMaxRoundScoreConf = activeTeamDistances.some(d => d.isMaxRoundScore);
-
-    if (hasMaxRoundScoreConf) {
-      const teamsList = Array.from(new Set(resolvedTeamAthletes.map((a) => {
-        const raw = a.team.trim();
-        return raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-      }))) as string[];
-
-      teamsList.forEach((teamName) => {
-        const members = resolvedTeamAthletes.filter((a) => {
-          const raw = a.team.trim();
-          const t = raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-          return t === teamName && a.isPrimaryTeam && a.status !== "Bỏ thi";
-        });
-
-        let teamScoreSum = 0;
-        let teamSoloSum = 0;
-
-        members.forEach((athlete) => {
-          let maxScore = -1;
-          let maxSoloHits = 0;
-
-          activeTeamDistances.forEach((distance, rIdx) => {
-            const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-            if (isQualified) {
-              const hits = athlete.scores[distance.id] || [];
-              const hitCount = getHitCount(hits);
-              const score = hitCount * distance.multiplier;
-              const soloVal = athlete.soloHits?.[distance.id];
-              const soloHitsAmt = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-
-              if (score > maxScore) {
-                maxScore = score;
-                maxSoloHits = soloHitsAmt;
-              }
-            }
-          });
-
-          teamScoreSum += maxScore >= 0 ? maxScore : 0;
-          teamSoloSum += maxSoloHits;
-        });
-
-        activeTeamScores[teamName] = teamScoreSum + (teamSoloSum * 0.001);
-      });
-    } else {
-      resolvedTeamAthletes.forEach((athlete) => {
-        const rawTeam = athlete.team.trim();
-        const teamName = rawTeam === "" ? "VĐV Tự Do (Không Đội)" : rawTeam;
-
-        let personalScore = 0;
-        let personalSolo = 0;
-        activeTeamDistances.forEach((distance, rIdx) => {
-          const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-          if (isQualified) {
-            const hits = athlete.scores[distance.id] || [];
-            const hitCount = getHitCount(hits);
-            personalScore += hitCount * distance.multiplier;
-
-            const soloVal = athlete.soloHits?.[distance.id];
-            const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-            personalSolo += soloHitsNum;
-          }
-        });
-
-        activeTeamScores[teamName] = (activeTeamScores[teamName] || 0) + personalScore + (personalSolo * 0.001);
-      });
-    }
+    const activeTeamScores: Record<string, number> = calculateTeamTotals(resolvedTeamAthletes, activeTeamDistances, teamRoundResults, {
+      isDirectMode: isTeamDirectMode,
+      hasAnyPrimary: resolvedTeamAthletes.some((a) => a.isPrimaryTeam),
+      primaryOnlyInSum: false,
+    });
 
     // 3. Compute exact team survival rankings matching TeamLeaderboard.tsx
     const teamRanks: Record<string, number> = {};

@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Athlete, DistanceConfig } from "../types";
 import { Trophy, Medal, Award, Search, ArrowUpDown, Building, Info } from "lucide-react";
 import { AVATAR_MALE } from "../utils/avatars";
-import { calculateRounds, calculateTeamRounds } from "../utils/qualification";
+import { calculateRounds, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
 import { subscribeToVscSystemAthletes } from "../lib/firebaseService";
 
 interface LeaderboardProps {
@@ -118,112 +118,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   // Group and compute active team scores in team competition mode
   const activeTeamScores = useMemo(() => {
     if (competitionMode !== "team") return {} as Record<string, number>;
-    const scores: Record<string, number> = {};
-    const hasMaxRoundScoreConf = distances.some(d => d.isMaxRoundScore);
-
-    if (selectedRoundTab === "all" && hasMaxRoundScoreConf) {
-      // Sum each athlete's individual maximum score
-      const teamsList = Array.from(new Set(activeAthletes.map((a) => {
-        const raw = a.team.trim();
-        return raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-      }))) as string[];
-
-      teamsList.forEach((teamName) => {
-        const members = activeAthletes.filter((a) => {
-          const raw = a.team.trim();
-          const t = raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-          return t === teamName && (hasAnyPrimary ? a.isPrimaryTeam : true) && a.status !== "Bỏ thi";
-        });
-
-        let teamScoreSum = 0;
-        let teamSoloSum = 0;
-
-        members.forEach((athlete) => {
-          let maxScore = -1;
-          let maxSoloHits = 0;
-
-          distances.forEach((distance, rIdx) => {
-            const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-            if (isQualified) {
-              const hits = athlete.scores[distance.id] || [];
-              const hitCount = getLeaderboardHitCount(hits);
-              const score = hitCount * distance.multiplier;
-              const soloVal = athlete.soloHits?.[distance.id];
-              const soloHitsAmt = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-
-              if (score > maxScore) {
-                maxScore = score;
-                maxSoloHits = soloHitsAmt;
-              }
-            }
-          });
-
-          teamScoreSum += maxScore >= 0 ? maxScore : 0;
-          teamSoloSum += maxSoloHits;
-        });
-
-        scores[teamName] = teamScoreSum + (teamSoloSum * 0.001);
-      });
-    } else {
-      activeAthletes.forEach((athlete) => {
-        // In team mode, only primary team members contribute to team score
-        if (!(hasAnyPrimary ? athlete.isPrimaryTeam : true)) return;
-
-        const rawTeam = athlete.team.trim();
-        const teamName = rawTeam === "" ? "VĐV Tự Do (Không Đội)" : rawTeam;
-
-        let personalScore = 0;
-        let personalSolo = 0;
-        if (selectedRoundTab === "all") {
-          const lastRound = distances[distances.length - 1];
-          if (lastRound && !lastRound.isCumulative) {
-            // Independent mode: only calculate for the active (last) round
-            const isQualified = (distances.length - 1) === 0 || (teamRoundResults[distances.length - 1]?.qualifiedTeams.includes(teamName));
-            if (isQualified) {
-              const hits = athlete.scores[lastRound.id] || [];
-              const hitCount = getLeaderboardHitCount(hits);
-              personalScore = hitCount * lastRound.multiplier;
-
-              const soloVal = athlete.soloHits?.[lastRound.id];
-              const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-              personalSolo = soloHitsNum;
-            }
-          } else {
-            // Cumulative mode: sum up all qualified rounds
-            distances.forEach((distance, rIdx) => {
-              const isQualified = rIdx === 0 || (teamRoundResults[rIdx]?.qualifiedTeams.includes(teamName));
-              if (isQualified) {
-                const hits = athlete.scores[distance.id] || [];
-                const hitCount = getLeaderboardHitCount(hits);
-                personalScore += hitCount * distance.multiplier;
-
-                const soloVal = athlete.soloHits?.[distance.id];
-                const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-                personalSolo += soloHitsNum;
-              }
-            });
-          }
-        } else {
-          const isQualified = selectedRoundTab === 0 || (teamRoundResults[selectedRoundTab]?.qualifiedTeams.includes(teamName));
-          if (isQualified) {
-            const roundRes = roundResults[selectedRoundTab];
-            if (roundRes) {
-              const stats = roundRes.scores[athlete.id];
-              personalScore = stats ? stats.displayScore : 0;
-            }
-            const currentRoundDist = distances[selectedRoundTab];
-            const soloVal = currentRoundDist ? athlete.soloHits?.[currentRoundDist.id] : undefined;
-            const soloHitsNum = (soloVal === null || soloVal === undefined) ? 0 : soloVal;
-            personalSolo += soloHitsNum;
-          }
-        }
-
-        scores[teamName] = (scores[teamName] || 0) + personalScore + (personalSolo * 0.001);
-      });
-    }
-
-    return scores;
-  }, [activeAthletes, distances, selectedRoundTab, roundResults, teamRoundResults, competitionMode]);
+    return calculateTeamTotals(activeAthletes, distances, teamRoundResults, { isDirectMode, hasAnyPrimary, selectedRound: selectedRoundTab as any, roundResults });
+  }, [activeAthletes, distances, selectedRoundTab, roundResults, teamRoundResults, competitionMode, isDirectMode, hasAnyPrimary]);
 
   // Compute calculated statistics for all athletes based on active round/view selection
   const rankedAthletes = useMemo(() => {

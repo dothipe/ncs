@@ -2,7 +2,7 @@
  * Kiểm thử logic tính điểm lõi (src/utils/qualification.ts) — chạy nhanh, không cần emulator.
  * Chạy: npx tsx tests/scoring.test.ts
  */
-import { calculateRounds, getHitCount, calculateTeamRounds, readHitCount } from "../src/utils/qualification";
+import { calculateRounds, getHitCount, calculateTeamRounds, readHitCount, calculateTeamTotals } from "../src/utils/qualification";
 
 let pass = 0, fail = 0;
 const out: string[] = [];
@@ -83,6 +83,28 @@ check("Đồng đội solo: đội thắng solo rõ ràng vẫn đi tiếp khi 2
 const tp = { id: "t1", distance: "10m", multiplier: 1, isElimination: true, eliminationType: "percent", eliminationValue: 50 } as any;
 const trp = calculateTeamRounds([team("p", "P", [T, T]), team("q", "Q", [T, F]), team("r", "R", [F, F]), team("s", "S", [T, T, T].slice(0, 2))], [tp, td2], { isDirectMode: false, effectiveShotsCount: 2 });
 check("Đồng đội: loại theo % (50% của 4 đội còn 2)", trp[1].qualifiedTeams.length === 2, JSON.stringify(trp[1].qualifiedTeams));
+
+// ===== TỔNG ĐIỂM ĐỘI =====
+{
+  const r1 = { id: "t1", distance: "10m", multiplier: 1 } as any;
+  const r2c = { id: "t2", distance: "15m", multiplier: 2, isCumulative: true } as any;
+  const r2i = { id: "t2", distance: "15m", multiplier: 2 } as any;
+  const ms = [team("m1", "M", [T, T], [T]), team("m2", "M", [T, F], [F]), team("n1", "N", [F, F], [T])];
+  const cum = calculateTeamTotals(ms, [r1, r2c], calculateTeamRounds(ms, [r1, r2c], { isDirectMode: false, effectiveShotsCount: 2 }), { isDirectMode: false, hasAnyPrimary: false });
+  check("Tổng đội cộng dồn: cộng mọi vòng", cum.M === 3 + 2 && cum.N === 2, JSON.stringify(cum));
+  const ind = calculateTeamTotals(ms, [r1, r2i], calculateTeamRounds(ms, [r1, r2i], { isDirectMode: false, effectiveShotsCount: 2 }), { isDirectMode: false, hasAnyPrimary: false });
+  check("Tổng đội vòng cuối độc lập: chỉ tính vòng cuối", ind.M === 2 && ind.N === 2, JSON.stringify(ind));
+  const one = calculateTeamTotals(ms, [r1, r2c], [], { isDirectMode: false, hasAnyPrimary: false, selectedRound: 0, roundResults: calculateRounds(ms, [r1, r2c], 2) });
+  check("Tổng đội theo 1 vòng đã chọn", one.M === 3 && one.N === 0, JSON.stringify(one));
+  const mx = { id: "t1", distance: "10m", multiplier: 1, isMaxRoundScore: true } as any;
+  const mxs = [team("k1", "K", [T, F], [T], {}), team("k2", "K", [T, T], [], { status: "Bỏ thi" })];
+  const mt = calculateTeamTotals(mxs, [mx, r2i], calculateTeamRounds(mxs, [mx, r2i], { isDirectMode: false, effectiveShotsCount: 2 }), { isDirectMode: false, hasAnyPrimary: false });
+  check("Tổng đội lấy vòng cao nhất, bỏ VĐV bỏ thi", mt.K === 2, JSON.stringify(mt));
+  const pr = [team("p1", "P", [T, T], [], { isPrimaryTeam: true }), team("p2", "P", [T, T], [], {})];
+  const pt = calculateTeamTotals(pr, [r1], [], { isDirectMode: false, hasAnyPrimary: true });
+  const pt500 = calculateTeamTotals(pr, [r1], [], { isDirectMode: false, hasAnyPrimary: true, primaryOnlyInSum: false });
+  check("Tổng đội chỉ tính VĐV bắn chính (trừ BXH 500 anh em)", pt.P === 2 && pt500.P === 4, JSON.stringify({ pt, pt500 }));
+}
 
 console.log(out.join("\n"));
 console.log(`\n${pass} đạt, ${fail} lỗi`);
