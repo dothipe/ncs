@@ -180,6 +180,8 @@ export interface PKChallenge {
   completedAt?: string;
   pin?: string;
   opponentAthleteId?: string;
+  challengerAthleteId?: string;
+  joinRequestUids?: string[]; // uid những người đã xin tham gia (để rules kiểm tra khi chủ kèo duyệt)
   challengerLiveUrl?: string;
   opponentLiveUrl?: string;
   vscWager?: number;      // Số điểm VSC đặt cược cho trận PK này

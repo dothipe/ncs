@@ -27,7 +27,7 @@ let pass = 0, fail = 0;
 const results: string[] = [];
 async function expectOk(name: string, fn: () => Promise<any>) {
   try { await fn(); pass++; results.push(`ok    ${name}`); }
-  catch (e: any) { fail++; results.push(`FAIL  ${name}: ${e?.code || ""} ${e?.message?.split("\n")[0]}`); }
+  catch (e: any) { fail++; results.push(`FAIL  ${name}: ${e?.code || ""} ${e?.message}`); }
 }
 async function expectDenied(name: string, fn: () => Promise<any>) {
   try { await fn(); fail++; results.push(`FAIL  ${name}: lẽ ra phải bị chặn`); }
@@ -238,30 +238,80 @@ await expectOk("Người nhận đọc tin riêng", async () => {
 await as("rnd");
 await expectDenied("Người ngoài đọc hội thoại riêng", () => getDoc(doc(db, "vsc_chats", chat.getChatId(users.ath.uid, users.ath2.uid))));
 
-// ========== SOLO PK (VĐV tự chấm, xác nhận chéo) ==========
+// ========== SOLO PK (VĐV tự chấm, xác nhận chéo, cược điểm VSC) ==========
+const pk = await import("../src/lib/pkSettlement");
+const { writeBatch, arrayRemove } = await import("firebase/firestore");
+const pts = async (id: string) => Number((await getDoc(doc(db, "vsc_system_athletes", id))).data()?.vscPoints || 0);
+await as("admin");
+await updateDoc(doc(db, "vsc_system_athletes", "VSC-0001"), { vscPoints: 100 });
+await updateDoc(doc(db, "vsc_system_athletes", "VSC-0002"), { vscPoints: 5 });
+
 await as("ath");
 let P = "";
-await expectOk("VĐV tạo kèo PK", async () => {
+await expectOk("VĐV tạo kèo PK cược 10 VSC", async () => {
   const r = await addDoc(collection(db, "vsc_pk_challenges"), {
     type: "solo_1v1", title: "PK test", rules: "", dateTime: "", location: "", status: "open",
     challengerUid: users.ath.uid, challengerName: "VĐV Một", challengerAthleteId: "VSC-0001",
-    setsCount: 1, shotsPerSet: 5, vscWager: 10, createdAt: new Date().toISOString(),
+    setsCount: 3, shotsPerSet: 5, winMechanism: "by_sets", vscWager: 10, createdAt: new Date().toISOString(),
   });
   P = r.id;
 });
+const P_ref = () => doc(db, "vsc_pk_challenges", P);
 await as("rnd");
-await expectOk("Người khác gửi yêu cầu tham gia (joinRequests)", () =>
-  updateDoc(doc(db, "vsc_pk_challenges", P), { joinRequests: arrayUnion({ uid: users.rnd.uid, name: "R", requestedAt: "x" }) }));
+await expectOk("Người khác xin tham gia (joinRequests + joinRequestUids)", () =>
+  updateDoc(P_ref(), { joinRequests: arrayUnion({ uid: users.rnd.uid, name: "R", requestedAt: "x" }), joinRequestUids: arrayUnion(users.rnd.uid) }));
+await expectDenied("Người khác ghi tên người khác vào danh sách xin", () =>
+  updateDoc(P_ref(), { joinRequestUids: arrayUnion("someone-else") }));
 await as("ath2");
-await expectOk("Đối thủ nhận kèo", () => updateDoc(doc(db, "vsc_pk_challenges", P), {
-  opponentUid: users.ath2.uid, opponentName: "VĐV Hai", opponentAvatar: "", opponentAthleteId: "VSC-0002", status: "accepted",
-  scores: { challengerScores: [0], opponentScores: [0], challengerShots: "[[null]]", opponentShots: "[[null]]", challengerConfirm: false, opponentConfirm: false },
-}));
-await expectOk("Đối thủ chấm điểm", () => updateDoc(doc(db, "vsc_pk_challenges", P), { "scores.challengerScores": [3], "scores.opponentScores": [4], status: "ongoing" }));
+await expectOk("VĐV Hai xin tham gia", () =>
+  updateDoc(P_ref(), { joinRequests: arrayUnion({ uid: users.ath2.uid, name: "VĐV Hai", athleteId: "VSC-0002", requestedAt: "x" }), joinRequestUids: arrayUnion(users.ath2.uid) }));
 await as("ath");
-await expectOk("VĐV kia xác nhận và hoàn thành trận", () => updateDoc(doc(db, "vsc_pk_challenges", P), { "scores.challengerConfirm": true, "scores.opponentConfirm": true, "scores.winnerUid": users.ath2.uid, status: "completed" }));
+await expectDenied("Chủ kèo gán người KHÔNG xin tham gia làm đối thủ", () => updateDoc(P_ref(), {
+  opponentUid: users.sub.uid, opponentName: "S", opponentAthleteId: "", status: "accepted" }));
+const freshScores = { challengerScores: [0, 0, 0], opponentScores: [0, 0, 0], challengerShots: "[]", opponentShots: "[]", challengerConfirm: false, opponentConfirm: false };
+await expectOk("Chủ kèo duyệt VĐV Hai", () => updateDoc(P_ref(), {
+  opponentUid: users.ath2.uid, opponentName: "VĐV Hai", opponentAvatar: "", opponentAthleteId: "VSC-0002", status: "accepted", scores: freshScores }));
+await expectDenied("Chủ kèo đổi mức cược sau khi đã có đối thủ", () => updateDoc(P_ref(), { vscWager: 500 }));
+await expectOk("Chủ kèo chấm điểm (VĐV Một thắng 2 hiệp)", () => updateDoc(P_ref(), {
+  "scores.challengerScores": [5, 4, 1], "scores.opponentScores": [3, 2, 4], status: "ongoing" }));
+await expectDenied("Chủ kèo tự bấm xác nhận thay đối thủ", () => updateDoc(P_ref(), { "scores.opponentConfirm": true }));
+await expectDenied("Chủ kèo tự đặt trạng thái hoàn thành khi đối thủ chưa xác nhận", () =>
+  updateDoc(P_ref(), { "scores.challengerConfirm": true, status: "completed" }));
+await expectOk("Chủ kèo xác nhận phần của mình", () => updateDoc(P_ref(), { "scores.challengerConfirm": true }));
+await expectDenied("Quyết toán khi trận chưa hoàn thành", async () => {
+  const r = await pk.settlePkWager(P);
+  if (r.status === "skipped") throw new Error("permission-denied (skipped: " + r.reason + ")");
+});
+await as("ath2");
+await expectOk("Đối thủ xác nhận -> trận hoàn thành", () => updateDoc(P_ref(), { "scores.opponentConfirm": true, status: "completed", completedAt: new Date().toISOString() }));
+await expectDenied("Đối thủ (người thua) khai gian mình thắng khi quyết toán", async () => {
+  const b = writeBatch(db);
+  b.set(doc(db, "vsc_pk_settlements", P), { challengeId: P, winnerAthleteId: "VSC-0002", loserAthleteId: "VSC-0001", wager: 10, createdBy: users.ath2.uid });
+  b.update(doc(db, "vsc_system_athletes", "VSC-0002"), { vscPoints: 15, lastPkSettlement: P });
+  b.update(doc(db, "vsc_system_athletes", "VSC-0001"), { vscPoints: 90, lastPkSettlement: P });
+  await b.commit();
+});
+await expectDenied("Sửa điểm sau khi trận đã hoàn thành", () => updateDoc(P_ref(), { "scores.opponentScores": [9, 9, 9] }));
+await expectOk("Quyết toán đúng (settlePkWager): VĐV Một +10, VĐV Hai 5 -> 0", async () => {
+  const r = await pk.settlePkWager(P);
+  if (r.status !== "settled") throw new Error(JSON.stringify(r));
+  const [a, b] = [await pts("VSC-0001"), await pts("VSC-0002")];
+  if (a !== 110 || b !== 0) throw new Error(`điểm sau quyết toán: ${a}, ${b}`);
+});
+await as("ath");
+await expectOk("Quyết toán lần 2 không cộng thêm (idempotent)", async () => {
+  const r = await pk.settlePkWager(P);
+  if (r.status !== "already_settled") throw new Error(JSON.stringify(r));
+  if ((await pts("VSC-0001")) !== 110) throw new Error("bị cộng 2 lần");
+});
+await expectDenied("Tự cộng điểm bằng phiếu quyết toán cũ", () =>
+  updateDoc(doc(db, "vsc_system_athletes", "VSC-0001"), { vscPoints: 120, lastPkSettlement: P }));
 await as("rnd");
-await expectDenied("Người ngoài sửa kết quả PK", () => updateDoc(doc(db, "vsc_pk_challenges", P), { "scores.winnerUid": users.rnd.uid }));
+await expectDenied("Người ngoài sửa kết quả PK", () => updateDoc(P_ref(), { "scores.challengerScores": [0, 0, 0] }));
+await expectOk("getPkOutcome: tính theo tổng điểm", async () => {
+  const o = pk.getPkOutcome({ winMechanism: "by_total_points", scores: { challengerScores: [5, 0, 0], opponentScores: [2, 2, 2] } } as any);
+  if (o !== -1) throw new Error(String(o));
+});
 
 // ========== DỌN DẸP ==========
 await signOut(auth);
