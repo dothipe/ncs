@@ -6,6 +6,7 @@ import { AVATAR_MALE } from "../utils/avatars";
 import { getHitCount } from "../utils/qualification";
 import { db, collection, query, orderBy, onSnapshot } from "../firebase";
 import { getVscTitleAndBadge } from "../lib/vscPointsHelper";
+import { fetchDecoupledTournamentLists } from "../lib/firebaseService";
 
 interface AthleteProfileModalProps {
   athlete: Athlete | null;
@@ -218,43 +219,17 @@ export const AthleteProfileModal: React.FC<AthleteProfileModalProps> = ({
     return () => unsub();
   }, [isOpen, athlete, onlineTournaments]);
 
-  // Subscribe to decoupled datasets inside modal while open
+  // Danh sách VĐV của các giải: đọc 1 lần khi mở hồ sơ (dùng bộ nhớ đệm chung, không nghe trực tiếp)
   useEffect(() => {
     if (!isOpen || !athlete) return;
-
-    const unsubs: (() => void)[] = [];
-    const payloadCollections = [
-      { key: "masterAthletes", coll: "vsc_tournament_master_athletes" },
-      { key: "athletes", coll: "vsc_tournament_athletes" },
-      { key: "teamAthletes", coll: "vsc_tournament_team_athletes" },
-      { key: "teamMasterAthletes", coll: "vsc_tournament_team_master_athletes" },
-      { key: "inputAthletes", coll: "vsc_tournament_input_athletes" },
-      { key: "teamInputAthletes", coll: "vsc_tournament_team_input_athletes" },
-    ];
-
-    payloadCollections.forEach(({ key, coll }) => {
-      try {
-        const unsub = onSnapshot(collection(db, coll), (snap) => {
-          const map: Record<string, any[]> = {};
-          snap.forEach(docSnap => {
-            map[docSnap.id] = docSnap.data()?.list || [];
-          });
-          setDecoupledData(prev => ({
-            ...prev,
-            [key]: map
-          }));
-        }, (err) => {
-          console.warn(`Could not subscribe to ${coll} inside modal:`, err);
-        });
-        unsubs.push(unsub);
-      } catch (e) {
-        console.warn(`Failed to attach snap listener for ${coll} inside modal:`, e);
-      }
-    });
-
-    return () => {
-      unsubs.forEach(unsub => unsub());
-    };
+    let cancelled = false;
+    fetchDecoupledTournamentLists()
+      .then((data) => {
+        if (cancelled) return;
+        setDecoupledData((prev) => ({ ...prev, ...data }));
+      })
+      .catch((err) => console.warn("Could not load tournament lists inside modal:", err));
+    return () => { cancelled = true; };
   }, [isOpen, athlete]);
 
   const actualTournaments = useMemo(() => {

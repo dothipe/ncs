@@ -801,6 +801,48 @@ export async function deleteOnlineTournament(id: string) {
   }
 }
 
+const DECOUPLED_MAX_AGE_MS = 60_000;
+const DECOUPLED_COLLECTIONS: Record<string, string> = {
+  masterAthletes: "vsc_tournament_master_athletes",
+  athletes: "vsc_tournament_athletes",
+  teamAthletes: "vsc_tournament_team_athletes",
+  teamMasterAthletes: "vsc_tournament_team_master_athletes",
+  inputAthletes: "vsc_tournament_input_athletes",
+  teamInputAthletes: "vsc_tournament_team_input_athletes",
+  clubs: "vsc_tournament_clubs",
+};
+let decoupledCache: { at: number; data: Record<string, Record<string, any[]>> } | null = null;
+let decoupledInflight: Promise<Record<string, Record<string, any[]>>> | null = null;
+
+/**
+ * Đọc danh sách VĐV / CLB của tất cả giải (dùng cho hồ sơ VĐV, thống kê cá nhân).
+ * Có bộ nhớ đệm dùng chung: nhiều màn hình mở cùng lúc chỉ tốn 1 lượt đọc.
+ */
+export async function fetchDecoupledTournamentLists(maxAgeMs = DECOUPLED_MAX_AGE_MS): Promise<Record<string, Record<string, any[]>>> {
+  if (decoupledCache && Date.now() - decoupledCache.at < maxAgeMs) return decoupledCache.data;
+  if (decoupledInflight) return decoupledInflight;
+  decoupledInflight = (async () => {
+    const data: Record<string, Record<string, any[]>> = {};
+    await Promise.all(Object.entries(DECOUPLED_COLLECTIONS).map(async ([key, coll]) => {
+      const map: Record<string, any[]> = {};
+      try {
+        const snap = await getDocs(collection(db, coll));
+        snap.forEach((d) => { map[d.id] = d.data()?.list || []; });
+      } catch (err) {
+        console.warn(`Could not read ${coll}:`, err);
+      }
+      data[key] = map;
+    }));
+    decoupledCache = { at: Date.now(), data };
+    return data;
+  })();
+  try {
+    return await decoupledInflight;
+  } finally {
+    decoupledInflight = null;
+  }
+}
+
 /**
  * Subscribes to real-time list of tournaments sorted by latest createdAt.
  * Automatically and reactively merges decoupled athlete, master athlete, and team collections!
@@ -877,36 +919,22 @@ export function subscribeToTournamentsList(callback: (tournaments: TournamentDat
     })
   );
 
-  // 2. Listen to decoupled payloads collections only if requested (heavy collections)
+  // 2. Danh sách VĐV của mọi giải (dữ liệu nặng): đọc 1 lần rồi làm mới tối đa mỗi 60 giây,
+  //    thay vì nghe trực tiếp 7 bộ sưu tập (mỗi lần trọng tài chấm 1 phát lại tải lại cả danh sách).
   if (includeDecoupled) {
-    const payloadCollections: { key: keyof typeof decoupledData; coll: string }[] = [
-      { key: "masterAthletes", coll: "vsc_tournament_master_athletes" },
-      { key: "athletes", coll: "vsc_tournament_athletes" },
-      { key: "teamAthletes", coll: "vsc_tournament_team_athletes" },
-      { key: "teamMasterAthletes", coll: "vsc_tournament_team_master_athletes" },
-      { key: "inputAthletes", coll: "vsc_tournament_input_athletes" },
-      { key: "teamInputAthletes", coll: "vsc_tournament_team_input_athletes" },
-      { key: "clubs", coll: "vsc_tournament_clubs" },
-    ];
-
-    payloadCollections.forEach(({ key, coll }) => {
-      try {
-        unsubs.push(
-          onSnapshot(collection(db, coll), (snap) => {
-            const map: Record<string, any[]> = {};
-            snap.forEach(docSnap => {
-              map[docSnap.id] = docSnap.data()?.list || [];
-            });
-            decoupledData[key] = map;
-            emit();
-          }, (err) => {
-            console.warn(`Could not subscribe to collection ${coll}:`, err);
-          })
-        );
-      } catch (e) {
-        console.warn(`Failed to attach snapshot listener for ${coll}:`, e);
-      }
-    });
+    let stopped = false;
+    const refresh = (force = false) => {
+      fetchDecoupledTournamentLists(force ? 0 : DECOUPLED_MAX_AGE_MS)
+        .then((data) => {
+          if (stopped) return;
+          Object.assign(decoupledData, data);
+          emit();
+        })
+        .catch((err) => console.warn("Could not load tournament athlete lists:", err));
+    };
+    refresh();
+    const timer = setInterval(() => refresh(), DECOUPLED_MAX_AGE_MS);
+    unsubs.push(() => { stopped = true; clearInterval(timer); });
   }
 
   return () => {
