@@ -822,8 +822,8 @@ export function LbLeftColumn(props: Record<string, any>) {
   );
 }
 
-/** TV: trang 5 */
-export function LbTvSlide5(props: Record<string, any>) {
+/** TV: lượt chờ thi đấu */
+export function LbTvSlideWaiting(props: Record<string, any>) {
   const { activeFlight, currentGroup3Lanes, scrollRef4, tvSlideIdx } = props;
   return (
     <>{tvSlideIdx === 4 && (() => {
@@ -951,8 +951,8 @@ export function LbTvSlide5(props: Record<string, any>) {
   );
 }
 
-/** TV: trang 4 */
-export function LbTvSlide4(props: Record<string, any>) {
+/** TV: lượt bắn thử */
+export function LbTvSlideWarmup(props: Record<string, any>) {
   const { activeFlight, currentGroup2Lanes, scrollRef3, tvSlideIdx } = props;
   return (
     <>{tvSlideIdx === 3 && (() => {
@@ -1080,7 +1080,7 @@ export function LbTvSlide4(props: Record<string, any>) {
   );
 }
 
-/** TV: trang 3 */
+/** TV: các làn đang thi */
 export function LbTvSlideLanes(props: Record<string, any>) {
   const { activeFlight, activeMonitorRoundIdx, currentGroup1Lanes, distances, isDirectMode, lanesDataByFlight, scrollRef2, selectedRoundIndex, shotsCount, totalFlightsPossible, tvSlideIdx } = props;
   return (
@@ -1293,7 +1293,7 @@ export function LbTvSlideLanes(props: Record<string, any>) {
   );
 }
 
-/** TV: trang 1 */
+/** TV: bảng xếp hạng đội */
 export function LbTvSlideTeams(props: Record<string, any>) {
   const { clubs, top3SurvivalAthletes, top3SurvivalTeams, tvSlideIdx } = props;
   return (

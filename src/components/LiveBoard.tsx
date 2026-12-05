@@ -21,7 +21,7 @@ import {
   Play,
   Pause
 } from "lucide-react";
-import { LbTvSlideTeams, LbTvSlideLanes, LbTvSlide4, LbTvSlide5, LbLeftColumn, LbRightColumn } from "./LiveBoardParts";
+import { LbTvSlideTeams, LbTvSlideLanes, LbTvSlideWarmup, LbTvSlideWaiting, LbLeftColumn, LbRightColumn } from "./LiveBoardParts";
 
 interface LiveBoardProps {
   isOpen: boolean;
@@ -1305,10 +1305,10 @@ export const LiveBoard: React.FC<LiveBoardProps> = ({
           <LbTvSlideLanes activeFlight={activeFlight} activeMonitorRoundIdx={activeMonitorRoundIdx} currentGroup1Lanes={currentGroup1Lanes} distances={distances} isDirectMode={isDirectMode} lanesDataByFlight={lanesDataByFlight} scrollRef2={scrollRef2} selectedRoundIndex={selectedRoundIndex} shotsCount={shotsCount} totalFlightsPossible={totalFlightsPossible} tvSlideIdx={tvSlideIdx} />
 
           {/* SLIDE 3: KHU VỰC THI ĐẤU - CHỜ BẮN */}
-          <LbTvSlide4 activeFlight={activeFlight} currentGroup2Lanes={currentGroup2Lanes} scrollRef3={scrollRef3} tvSlideIdx={tvSlideIdx} />
+          <LbTvSlideWarmup activeFlight={activeFlight} currentGroup2Lanes={currentGroup2Lanes} scrollRef3={scrollRef3} tvSlideIdx={tvSlideIdx} />
 
           {/* SLIDE 4: KHU VỰC THI ĐẤU - BẮN THỬ */}
-          <LbTvSlide5 activeFlight={activeFlight} currentGroup3Lanes={currentGroup3Lanes} scrollRef4={scrollRef4} tvSlideIdx={tvSlideIdx} /></div>{/* BOTTOM FLOATING CONTROLLER FOR PRESENTATION ADMIN */}
+          <LbTvSlideWaiting activeFlight={activeFlight} currentGroup3Lanes={currentGroup3Lanes} scrollRef4={scrollRef4} tvSlideIdx={tvSlideIdx} /></div>{/* BOTTOM FLOATING CONTROLLER FOR PRESENTATION ADMIN */}
         <div className="flex items-center justify-between border-t border-slate-900 pt-3">
           {/* Active slide progress indicator ribbon */}
           <div className="flex items-center gap-3 text-[10px] font-black text-slate-500 uppercase tracking-widest">
