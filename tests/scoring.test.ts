@@ -2,7 +2,7 @@
  * Kiểm thử logic tính điểm lõi (src/utils/qualification.ts) — chạy nhanh, không cần emulator.
  * Chạy: npx tsx tests/scoring.test.ts
  */
-import { calculateRounds, getHitCount, calculateTeamRounds, readHitCount, calculateTeamTotals } from "../src/utils/qualification";
+import { calculateRounds, getHitCount, calculateTeamRounds, readHitCount, calculateTeamTotals, computeAthleteSurvival } from "../src/utils/qualification";
 
 let pass = 0, fail = 0;
 const out: string[] = [];
@@ -104,6 +104,29 @@ check("Đồng đội: loại theo % (50% của 4 đội còn 2)", trp[1].qualif
   const pt = calculateTeamTotals(pr, [r1], [], { isDirectMode: false, hasAnyPrimary: true });
   const pt500 = calculateTeamTotals(pr, [r1], [], { isDirectMode: false, hasAnyPrimary: true, primaryOnlyInSum: false });
   check("Tổng đội chỉ tính VĐV bắn chính (trừ BXH 500 anh em)", pt.P === 2 && pt500.P === 4, JSON.stringify({ pt, pt500 }));
+}
+
+// ===== TRỤ HẠNG CÁ NHÂN =====
+{
+  const q1 = { id: "q1", distance: "10m", multiplier: 1, isElimination: true, eliminationType: "count", eliminationValue: 1 } as any;
+  const q2 = { id: "q2", distance: "15m", multiplier: 2, isCumulative: true } as any;
+  const as = [ath("A", { q1: [T, T], q2: [T, F] }), ath("B", { q1: [T, F] })];
+  const rr = calculateRounds(as, [q1, q2], 2);
+  const ctx = { competitionMode: "individual", roundResults: rr, teamRoundResults: [], isDirectMode: false, isPointModeActive: false, effectiveShotsCount: 2 };
+  const sa = computeAthleteSurvival(as[0], [q1, q2], ctx);
+  const sb = computeAthleteSurvival(as[1], [q1, q2], ctx);
+  check("Trụ hạng: VĐV đi hết giải", sa.eliminatedInRoundIdx === null && sa.survivalVal === 2 && sa.survivalScore === 4, JSON.stringify(sa));
+  check("Trụ hạng: VĐV bị loại ở vòng 1", sb.eliminatedInRoundIdx === 0 && sb.survivalVal === 0 && sb.survivalScore === 1, JSON.stringify(sb));
+  const qs = { ...q1, isSolo: true };
+  const tie = [ath("A", { q1: [T, T] }), ath("B", { q1: [T, T] })];
+  const rt = calculateRounds(tie, [qs, q2], 2);
+  const st = computeAthleteSurvival(tie[1], [qs, q2], { ...ctx, roundResults: rt });
+  check("Trụ hạng: đang chờ solo thì chưa bị tính là loại", st.eliminatedInRoundIdx === null, JSON.stringify(st));
+  const mx = { id: "q1", distance: "10m", multiplier: 1, isMaxRoundScore: true } as any;
+  const mx2 = { id: "q2", distance: "15m", multiplier: 2, isMaxRoundScore: true } as any;
+  const am = ath("M", { q1: [T, T], q2: [T, F] });
+  const sm = computeAthleteSurvival(am, [mx, mx2], { ...ctx, roundResults: calculateRounds([am], [mx, mx2], 2) });
+  check("Trụ hạng: chế độ lấy vòng cao nhất", sm.survivalScore === 2 && Math.abs(sm.survivalAccuracy - 75) < 0.01, JSON.stringify(sm));
 }
 
 console.log(out.join("\n"));

@@ -4,7 +4,7 @@ import { Athlete, DistanceConfig, Club } from "../types";
 import { VSCLogo, SlingshotIcon } from "./VSCLogo";
 import { Trophy, Medal, Award, Star, Users, Target, Zap, Shield, TrendingUp, Tv, Share2 } from "lucide-react";
 import { AVATAR_MALE } from "../utils/avatars";
-import { calculateRounds, getHitCount, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
+import { calculateRounds, getHitCount, calculateTeamRounds, calculateTeamTotals, computeAthleteSurvival } from "../utils/qualification";
 import { ChatWidget } from "./ChatWidget";
 
 interface MainDashboardProps {
@@ -271,111 +271,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
     const roundResults = calculateRounds(activeAthletesList, activeDistances, effectiveShotsCount, activeDirectMaxPoints);
     
     return activeAthletesList.map((athlete) => {
-      let eliminatedInRoundIdx: number | null = null;
-      if (tournamentType === "team") {
-        const raw = athlete.team.trim();
-        const teamName = raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-        for (let i = 0; i < teamRoundResults.length; i++) {
-          if (teamRoundResults[i].eliminatedTeams.includes(teamName)) {
-            eliminatedInRoundIdx = i;
-            break;
-          }
-        }
-      } else {
-        for (let i = 0; i < roundResults.length; i++) {
-          if (roundResults[i].eliminatedIds.includes(athlete.id)) {
-            let hasSubsequentParticipation = false;
-            for (let j = i + 1; j < roundResults.length; j++) {
-              if (roundResults[j].qualifiedIds.includes(athlete.id)) {
-                hasSubsequentParticipation = true;
-                break;
-              }
-            }
-            if (!hasSubsequentParticipation) {
-              eliminatedInRoundIdx = i;
-              break;
-            }
-          }
-        }
-      }
-
-      const survivalVal = eliminatedInRoundIdx === null ? activeDistances.length : eliminatedInRoundIdx;
-      const lastActiveRoundIdx = eliminatedInRoundIdx === null ? (activeDistances.length - 1) : eliminatedInRoundIdx;
-
-      let survivalScore = 0;
-      let survivalHits = 0;
-      let survivalAccuracy = 0;
-      let survivalSoloHits = 0;
-
-      const hasMaxRoundScoreConf = activeDistances.some(d => d.isMaxRoundScore);
-
-      if (activeDistances.length > 0 && lastActiveRoundIdx >= 0) {
-        if (hasMaxRoundScoreConf) {
-          let maxScore = -1;
-          let maxHits = 0;
-          let maxSoloHits = 0;
-
-          let cumulativeHitsSumInShotRounds = 0;
-          let cumulativeScoreSumInShotRounds = 0;
-          let cumulativeMultiplierSumInShotRounds = 0;
-          let cumulativeCountInShotRounds = 0;
-
-          for (let i = 0; i <= lastActiveRoundIdx; i++) {
-            const isQualifiedForRound = i === 0 || roundResults[i]?.qualifiedIds.includes(athlete.id);
-            if (isQualifiedForRound) {
-              const dist = activeDistances[i];
-              const hits = athlete.scores[dist.id] || [];
-              const hitCount = getHitCount(hits);
-              const score = hitCount * dist.multiplier;
-
-              const wasShot = hits.length > 0 && hits.some(v => v !== null && v !== undefined);
-              if (wasShot) {
-                cumulativeHitsSumInShotRounds += hitCount;
-                cumulativeScoreSumInShotRounds += score;
-                cumulativeMultiplierSumInShotRounds += dist.multiplier;
-                cumulativeCountInShotRounds++;
-              }
-
-              const soloHits = dist.isSolo ? (athlete.soloHits?.[dist.id] || 0) : 0;
-
-              if (score > maxScore) {
-                maxScore = score;
-                maxHits = hitCount;
-                maxSoloHits = soloHits;
-              }
-            }
-          }
-
-          survivalScore = maxScore >= 0 ? maxScore : 0;
-          survivalHits = cumulativeHitsSumInShotRounds;
-
-          if (isDirectMode && activeDirectMaxPoints !== undefined && activeDirectMaxPoints > 0) {
-            if (cumulativeMultiplierSumInShotRounds === 0 && activeDistances[lastActiveRoundIdx]) {
-              cumulativeMultiplierSumInShotRounds = activeDistances[lastActiveRoundIdx].multiplier;
-            }
-            const totalPossPoints = activeDirectMaxPoints * cumulativeMultiplierSumInShotRounds;
-            survivalAccuracy = totalPossPoints > 0 ? (cumulativeScoreSumInShotRounds / totalPossPoints) * 100 : 0;
-          } else {
-            if (cumulativeCountInShotRounds === 0) {
-              cumulativeCountInShotRounds = 1;
-            }
-            const totalPossShots = cumulativeCountInShotRounds * effectiveShotsCount;
-            survivalAccuracy = totalPossShots > 0 ? (cumulativeHitsSumInShotRounds / totalPossShots) * 100 : 0;
-          }
-          survivalSoloHits = maxSoloHits;
-        } else {
-          const statsAtLastRound = roundResults[lastActiveRoundIdx]?.scores[athlete.id];
-          if (statsAtLastRound) {
-            survivalScore = statsAtLastRound.displayScore;
-            survivalHits = statsAtLastRound.displayHits;
-            survivalAccuracy = statsAtLastRound.accuracy;
-          }
-          const lastActiveDist = activeDistances[lastActiveRoundIdx];
-          if (lastActiveDist && lastActiveDist.isSolo) {
-            survivalSoloHits = athlete.soloHits?.[lastActiveDist.id] || 0;
-          }
-        }
-      }
+      const { eliminatedInRoundIdx, survivalVal, survivalScore, survivalHits, survivalAccuracy, survivalSoloHits } = computeAthleteSurvival(athlete, activeDistances, { competitionMode: tournamentType, roundResults, teamRoundResults, isDirectMode, isPointModeActive: isDirectMode && activeDirectMaxPoints !== undefined && activeDirectMaxPoints > 0, effectiveDirectMaxPoints: activeDirectMaxPoints, effectiveShotsCount });
 
       let totalScore = 0;
       let totalHits = 0;

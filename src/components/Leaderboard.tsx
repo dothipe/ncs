@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Athlete, DistanceConfig } from "../types";
 import { Trophy, Medal, Award, Search, ArrowUpDown, Building, Info } from "lucide-react";
 import { AVATAR_MALE } from "../utils/avatars";
-import { calculateRounds, calculateTeamRounds, calculateTeamTotals } from "../utils/qualification";
+import { calculateRounds, calculateTeamRounds, calculateTeamTotals, computeAthleteSurvival } from "../utils/qualification";
 import { subscribeToVscSystemAthletes } from "../lib/firebaseService";
 
 interface LeaderboardProps {
@@ -125,201 +125,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const rankedAthletes = useMemo(() => {
     const hasMaxRoundScoreConf = distances.some(d => d.isMaxRoundScore);
     // Process common properties for all athletes including survival metrics
-    const athletesWithSurvival = activeAthletes.map((athlete) => {
-      // Find which round they were eliminated in (if any) or if they have a pending solo/resolo
-      let eliminatedInRoundIdx: number | null = null;
-      let isSoloPendingGlobal = false;
-      let isResoloPendingGlobal = false;
-
-      if (competitionMode === "team") {
-        const raw = athlete.team.trim();
-        const teamName = raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
-        for (let i = 0; i < teamRoundResults.length; i++) {
-          if (teamRoundResults[i].eliminatedTeams.includes(teamName)) {
-            eliminatedInRoundIdx = i;
-            break;
-          }
-        }
-
-        for (let i = 0; i < teamRoundResults.length; i++) {
-          if (teamRoundResults[i].pendingSoloTeams?.includes(teamName)) {
-            isSoloPendingGlobal = true;
-            break;
-          }
-          if (teamRoundResults[i].pendingResoloTeams?.includes(teamName)) {
-            isResoloPendingGlobal = true;
-            break;
-          }
-        }
-      } else {
-        for (let i = 0; i < roundResults.length; i++) {
-          let hasSubsequentParticipation = false;
-          for (let j = i + 1; j < roundResults.length; j++) {
-            if (roundResults[j].qualifiedIds.includes(athlete.id)) {
-              hasSubsequentParticipation = true;
-              break;
-            }
-          }
-          if (hasSubsequentParticipation) {
-            continue;
-          }
-
-          if (roundResults[i].pendingSoloIds?.includes(athlete.id)) {
-            isSoloPendingGlobal = true;
-            break;
-          }
-          if (roundResults[i].pendingResoloIds?.includes(athlete.id)) {
-            isResoloPendingGlobal = true;
-            break;
-          }
-          if (roundResults[i].eliminatedIds.includes(athlete.id)) {
-            eliminatedInRoundIdx = i;
-            break;
-          }
-        }
-      }
-
-      const survivalVal = eliminatedInRoundIdx === null ? distances.length : eliminatedInRoundIdx;
-      const lastActiveRoundIdx = eliminatedInRoundIdx === null ? (distances.length - 1) : eliminatedInRoundIdx;
-
-      let survivalScore = 0;
-      let survivalHits = 0;
-      let survivalAccuracy = 0;
-      let survivalSoloHits = 0;
-
-      if (distances.length > 0 && lastActiveRoundIdx >= 0) {
-        if (hasMaxRoundScoreConf) {
-          let maxScore = -1;
-          let maxHits = 0;
-          let maxAccuracy = 0;
-          let maxSoloHits = 0;
-
-          let cumulativeHitsSumInShotRounds = 0;
-          let cumulativeScoreSumInShotRounds = 0;
-          let cumulativeMultiplierSumInShotRounds = 0;
-          let cumulativeCountInShotRounds = 0;
-
-          for (let i = 0; i <= lastActiveRoundIdx; i++) {
-            const isQualifiedForRound = competitionMode === "team"
-              ? (i === 0 || teamRoundResults[i]?.qualifiedTeams.includes(athlete.team.trim() === "" ? "VĐV Tự Do (Không Đội)" : athlete.team.trim()))
-              : (i === 0 || roundResults[i]?.qualifiedIds.includes(athlete.id));
-
-            if (isQualifiedForRound) {
-              const dist = distances[i];
-              const hits = athlete.scores[dist.id] || [];
-              const hitCount = getLeaderboardHitCount(hits);
-              const score = hitCount * dist.multiplier;
-
-              const wasShot = hits.length > 0 && hits.some(v => v !== null && v !== undefined);
-              if (wasShot) {
-                cumulativeHitsSumInShotRounds += hitCount;
-                cumulativeScoreSumInShotRounds += score;
-                cumulativeMultiplierSumInShotRounds += dist.multiplier;
-                cumulativeCountInShotRounds++;
-              }
-
-              let accuracy = 0;
-              if (isPointModeActive && effectiveDirectMaxPoints !== undefined) {
-                const totalPossPoints = effectiveDirectMaxPoints * dist.multiplier;
-                accuracy = totalPossPoints > 0 ? (score / totalPossPoints) * 100 : 0;
-              } else {
-                const distShotCount = (dist.shotCount !== undefined && dist.shotCount !== null && dist.shotCount !== "")
-                  ? Number(dist.shotCount)
-                  : effectiveShotsCount;
-                accuracy = distShotCount > 0 ? (hitCount / distShotCount) * 100 : 0;
-              }
-
-              const soloHits = dist.isSolo ? (athlete.soloHits?.[dist.id] || 0) : 0;
-
-              if (score > maxScore) {
-                maxScore = score;
-                maxHits = hitCount;
-                maxAccuracy = accuracy;
-                maxSoloHits = soloHits;
-              }
-            }
-          }
-
-          survivalScore = maxScore >= 0 ? maxScore : 0;
-          survivalHits = maxHits;
-          if (isPointModeActive && effectiveDirectMaxPoints !== undefined) {
-            if (cumulativeMultiplierSumInShotRounds === 0 && distances[lastActiveRoundIdx]) {
-              cumulativeMultiplierSumInShotRounds = distances[lastActiveRoundIdx].multiplier;
-            }
-            const totalPossPoints = effectiveDirectMaxPoints * cumulativeMultiplierSumInShotRounds;
-            survivalAccuracy = totalPossPoints > 0 ? (cumulativeScoreSumInShotRounds / totalPossPoints) * 100 : 0;
-          } else {
-            let dynamicTotalPossShots = 0;
-            for (let r = 0; r <= lastActiveRoundIdx; r++) {
-              const isQualifiedForRound = competitionMode === "team"
-                ? (r === 0 || teamRoundResults[r]?.qualifiedTeams.includes(athlete.team.trim() === "" ? "VĐV Tự Do (Không Đội)" : athlete.team.trim()))
-                : (r === 0 || roundResults[r]?.qualifiedIds.includes(athlete.id));
-
-              if (isQualifiedForRound) {
-                const d = distances[r];
-                const rScores = athlete.scores[d.id] || [];
-                const wasShot = rScores.length > 0 && rScores.some(v => v !== null && v !== undefined);
-                if (wasShot) {
-                  const distShotCount = (d.shotCount !== undefined && d.shotCount !== null && d.shotCount !== "")
-                    ? Number(d.shotCount)
-                    : effectiveShotsCount;
-                  dynamicTotalPossShots += distShotCount;
-                }
-              }
-            }
-            if (dynamicTotalPossShots === 0) {
-              const fallbackDist = distances[lastActiveRoundIdx];
-              const distShotCount = (fallbackDist && fallbackDist.shotCount !== undefined && fallbackDist.shotCount !== null && fallbackDist.shotCount !== "")
-                ? Number(fallbackDist.shotCount)
-                : effectiveShotsCount;
-              dynamicTotalPossShots = distShotCount;
-            }
-            survivalAccuracy = dynamicTotalPossShots > 0 ? (cumulativeHitsSumInShotRounds / dynamicTotalPossShots) * 100 : 0;
-          }
-          survivalSoloHits = maxSoloHits;
-        } else {
-          const statsAtLastRound = roundResults[lastActiveRoundIdx]?.scores[athlete.id];
-          if (statsAtLastRound) {
-            survivalScore = statsAtLastRound.displayScore;
-            survivalHits = statsAtLastRound.displayHits;
-            survivalAccuracy = statsAtLastRound.accuracy;
-          }
-          const lastActiveDist = distances[lastActiveRoundIdx];
-          if (lastActiveDist && lastActiveDist.isSolo) {
-            survivalSoloHits = athlete.soloHits?.[lastActiveDist.id] || 0;
-          }
-        }
-      }
-
-      let isUnshot = false;
-      for (let r = 0; r < distances.length; r++) {
-        const isQualifiedForRound = competitionMode === "team"
-          ? (r === 0 || teamRoundResults[r]?.qualifiedTeams.includes(athlete.team.trim() === "" ? "VĐV Tự Do (Không Đội)" : athlete.team.trim()))
-          : (r === 0 || roundResults[r]?.qualifiedIds.includes(athlete.id));
-        if (isQualifiedForRound) {
-          const rDist = distances[r];
-          const rScores = rDist ? athlete.scores[rDist.id] : undefined;
-          const isUnshotInThisRound = !rScores || rScores.length === 0 || rScores.every((val: any) => val === null);
-          if (isUnshotInThisRound) {
-            isUnshot = true;
-            break;
-          }
-        }
-      }
-
-      return {
-        athlete,
-        eliminatedInRoundIdx,
-        isSoloPendingGlobal,
-        isResoloPendingGlobal,
-        survivalVal,
-        survivalScore,
-        survivalHits,
-        survivalAccuracy,
-        survivalSoloHits,
-        isUnshot,
-      };
-    });
+    const athletesWithSurvival = activeAthletes.map((athlete) => computeAthleteSurvival(athlete, distances, { competitionMode, roundResults, teamRoundResults, isDirectMode, isPointModeActive, effectiveDirectMaxPoints, effectiveShotsCount }));
 
     if (selectedRoundTab === "all") {
       // Standard multi-round calculation
@@ -549,7 +355,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         };
       });
     }
-  }, [activeAthletes, distances, shotsCount, selectedRoundTab, roundResults, teamRoundResults, competitionMode]);
+  }, [activeAthletes, distances, shotsCount, selectedRoundTab, roundResults, teamRoundResults, competitionMode, isDirectMode, isPointModeActive, effectiveDirectMaxPoints, effectiveShotsCount]);
 
   // Sort athletes based on totalScoreWithSolo and tie-breakers (accuracy)
   const sortedAthletes = useMemo(() => {
