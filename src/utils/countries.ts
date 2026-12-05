@@ -12,3 +12,9 @@ export const PRESET_COUNTRIES = [
   { code: "US", name: "Hoa Kỳ", emoji: "🇺🇸" },
   { code: "OTHER", name: "Khác (Tự nhập)", emoji: "🌐" }
 ];
+
+/** Cờ emoji của quốc gia theo mã; không có thì trả về 🌐. */
+export const getCountryEmoji = (code: string) => {
+  const found = PRESET_COUNTRIES.find(c => c.code === code);
+  return found ? found.emoji : "🌐";
+};
