@@ -1077,9 +1077,8 @@ export default function App() {
   const isGlobalAdmin = !!(currentUser?.email && (
     currentUser.email.toLowerCase().trim() === "nahnatofficial@gmail.com" || 
     currentUser.email.toLowerCase().trim() === "vscvietnamslingshot@gmail.com" ||
-    currentUserProfile?.role === "admin" ||
-    currentUserProfile?.isGlobalAdmin === true ||
-    currentUser.role === "admin"
+    // Chỉ tin vào role "admin" trong hồ sơ (field này được Firestore rules bảo vệ, người dùng không tự đổi được)
+    currentUserProfile?.role === "admin"
   ));
   const isTournamentOwner = currentUser && currentTournamentDoc && (currentTournamentDoc.creatorId === currentUser.uid || isGlobalAdmin);
   const isTournamentSubAdmin = currentUser && currentTournamentDoc && (currentTournamentDoc.subAdmins?.some((email: string) => email.toLowerCase().trim() === currentUser.email?.toLowerCase().trim()));

@@ -21,6 +21,7 @@ import {
   serverTimestamp
 } from "../firebase";
 import { Athlete, DistanceConfig, MatchHistoryItem, Club, VSC_DEFAULT_LOGO, SystemClub, ChatMessage } from "../types";
+import { deepEqual } from "../utils/avatarHelpers";
 
 export interface TournamentData {
   id: string;
@@ -1028,36 +1029,66 @@ export async function findLinkedEmailAndAvatarForAthlete(
  * Decoupled into individual documents where the document ID is the athlete ID!
  * Automatically handles additions, updates, and deletions.
  */
-export async function saveVscSystemAthletes(athletes: Athlete[]) {
+/**
+ * Lưu danh sách VĐV hệ thống theo kiểu "chỉ ghi phần thay đổi".
+ * - Chỉ ghi VĐV mới hoặc VĐV có dữ liệu khác với server (không ghi lại toàn bộ danh sách).
+ * - Chỉ xoá VĐV khi người gọi bật `allowDelete`, và chặn xoá hàng loạt bất thường
+ *   (danh sách cục bộ bị cũ/thiếu sẽ không còn xoá mất VĐV trên server).
+ * - `vscPoints` của VĐV đã tồn tại chỉ được ghi khi bật `includeVscPoints` (màn hình admin).
+ */
+const MAX_SAFE_BULK_DELETE = 5;
+
+export async function saveVscSystemAthletes(
+  athletes: Athlete[],
+  options: { allowDelete?: boolean; allowBulkDelete?: boolean; includeVscPoints?: boolean } = {}
+) {
   try {
-    // 1. Write/update each athlete in the array as an individual document
-    const writes = athletes.map((athlete) => {
-      if (!athlete || !athlete.id) return Promise.resolve();
-      const updatedAthlete = {
-        ...athlete,
-        vscPoints: (athlete.vscPoints === undefined || athlete.vscPoints === null) ? 0 : athlete.vscPoints
-      };
+    const colRef = collection(db, "vsc_system_athletes");
+    const snapshot = await getDocs(colRef);
+    const serverById = new Map<string, any>();
+    snapshot.forEach((docSnap) => {
+      if (docSnap.id === "global") return;
+      serverById.set(docSnap.id, docSnap.data());
+    });
+
+    // 1. Chỉ ghi VĐV mới hoặc VĐV có thay đổi
+    const writes: Promise<void>[] = [];
+    athletes.forEach((athlete) => {
+      if (!athlete || !athlete.id) return;
       const docRef = doc(db, "vsc_system_athletes", athlete.id);
-      return setDoc(docRef, sanitizeFirestoreData(updatedAthlete));
+      const serverData = serverById.get(athlete.id);
+
+      if (!serverData) {
+        const startPoints = options.includeVscPoints ? (athlete.vscPoints ?? 0) : 0;
+        writes.push(setDoc(docRef, sanitizeFirestoreData({ ...athlete, vscPoints: startPoints })));
+        return;
+      }
+
+      const { vscPoints, ...rest } = athlete as any;
+      const merged: any = { ...serverData, ...rest };
+      if (options.includeVscPoints && vscPoints !== undefined && vscPoints !== null) {
+        merged.vscPoints = vscPoints;
+      }
+      const nextData = sanitizeFirestoreData(merged);
+      if (!deepEqual(nextData, serverData)) {
+        writes.push(setDoc(docRef, nextData));
+      }
     });
     await Promise.all(writes);
 
-    // 2. Perform deletion of any athlete document that is no longer in the list
-    const incomingIds = new Set(athletes.map(a => a.id.trim().toLowerCase()));
-    const colRef = collection(db, "vsc_system_athletes");
-    const snapshot = await getDocs(colRef);
-    const deletePromises: Promise<void>[] = [];
-    
-    snapshot.forEach((docSnap) => {
-      const docId = docSnap.id;
-      if (docId === "global") return; // Keep or skip global
-      if (!incomingIds.has(docId.trim().toLowerCase())) {
-        deletePromises.push(deleteDoc(doc(db, "vsc_system_athletes", docId)));
+    // 2. Xoá VĐV không còn trong danh sách — chỉ khi được phép rõ ràng
+    if (options.allowDelete) {
+      const incomingIds = new Set(athletes.filter((a) => a && a.id).map((a) => a.id.trim().toLowerCase()));
+      const toDelete = Array.from(serverById.keys()).filter((id) => !incomingIds.has(id.trim().toLowerCase()));
+
+      if (toDelete.length > MAX_SAFE_BULK_DELETE && !options.allowBulkDelete) {
+        console.warn(
+          `[saveVscSystemAthletes] Bỏ qua xoá ${toDelete.length} VĐV: vượt ngưỡng an toàn ${MAX_SAFE_BULK_DELETE}. ` +
+          `Danh sách cục bộ có thể đã cũ.`
+        );
+      } else if (toDelete.length > 0) {
+        await Promise.all(toDelete.map((id) => deleteDoc(doc(db, "vsc_system_athletes", id))));
       }
-    });
-    
-    if (deletePromises.length > 0) {
-      await Promise.all(deletePromises);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, "vsc_system_athletes");

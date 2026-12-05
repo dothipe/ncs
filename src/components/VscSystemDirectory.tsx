@@ -466,7 +466,7 @@ export const VscSystemDirectory: React.FC<VscSystemDirectoryProps> = ({
     }
 
     try {
-      await saveVscSystemAthletes(newSystemList);
+      await saveVscSystemAthletes(newSystemList, { includeVscPoints: true });
 
       // Sync with Control Panel User Profile if the email belongs to the current user
       if (currentUser && currentUser.email && updatedAthlete.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()) {
@@ -507,7 +507,7 @@ export const VscSystemDirectory: React.FC<VscSystemDirectoryProps> = ({
     if (userRole !== "admin" || !deletingAthleteId) return;
     const newList = systemAthletes.filter((a) => a.id.toLowerCase() !== deletingAthleteId.toLowerCase());
     try {
-      await saveVscSystemAthletes(newList);
+      await saveVscSystemAthletes(newList, { allowDelete: true });
       if (selectedAthlete && selectedAthlete.id.toLowerCase() === deletingAthleteId.toLowerCase()) {
         setSelectedAthlete(null);
       }

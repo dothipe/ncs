@@ -1,19 +1,35 @@
 rules_version = '2';
+
+// =====================================================================
+// VSC - Vietnam Slingshot Champs : Firestore Security Rules (v2, 2026-12)
+// Nguyên tắc: đọc công khai những gì khán giả cần, GHI phải đúng vai trò.
+//   - Admin hệ thống : email cứng, custom claim `admin`, hoặc users/{uid}.role == "admin"
+//   - Quản lý giải   : creatorId, subAdmins (email)
+//   - Trọng tài      : referees (email), headReferee
+// =====================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 1. Global safety net: default deny
+
+    // ---------- Mặc định: chặn tất cả ----------
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // --- Helper Functions ---
+    // ---------- Hàm dùng chung ----------
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // We do NOT use native emailVerified check directly in rules to avoid strict Google dependency if bypass is active
-    function isEmailVerified() {
-      return isSignedIn();
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function hasEmail() {
+      return isSignedIn() && request.auth.token.email is string;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
     }
 
     function isValidId(id) {
@@ -21,12 +37,15 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isEmailVerified() && 
-             request.auth.token != null && 
-             'email' in request.auth.token && (
-               request.auth.token.email == "vscvietnamslingshot@gmail.com" ||
-               request.auth.token.email == "nahnatofficial@gmail.com"
-             );
+      return isSignedIn() && (
+        (hasEmail() && (
+          myEmail() == "vscvietnamslingshot@gmail.com" ||
+          myEmail() == "nahnatofficial@gmail.com"
+        )) ||
+        request.auth.token.get('admin', false) == true ||
+        (exists(/databases/$(database)/documents/users/$(uid())) &&
+          get(/databases/$(database)/documents/users/$(uid())).data.get('role', 'user') == "admin")
+      );
     }
 
     function incoming() {
@@ -37,7 +56,58 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // --- User Profiles ---
+    // Các field thay đổi trong lần update này
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Email hiện tại có trong một danh sách email không (so sánh chữ thường + nguyên bản)
+    function emailIn(list) {
+      return hasEmail() && list is list && (
+        list.hasAny([myEmail()]) || list.hasAny([request.auth.token.email])
+      );
+    }
+
+    // ---------- Quyền theo giải đấu ----------
+    function isManagerOf(t) {
+      return isAdmin() || (
+        isSignedIn() && (
+          t.get('creatorId', '') == uid() ||
+          emailIn(t.get('subAdmins', []))
+        )
+      );
+    }
+
+    function isRefereeOf(t) {
+      return hasEmail() && (
+        emailIn(t.get('referees', [])) ||
+        (t.get('headReferee', '') is string && t.get('headReferee', '').lower() == myEmail())
+      );
+    }
+
+    function tourPath(tid) {
+      return /databases/$(database)/documents/tournaments/$(tid);
+    }
+
+    function tourExists(tid) {
+      return exists(tourPath(tid));
+    }
+
+    function tour(tid) {
+      return get(tourPath(tid)).data;
+    }
+
+    function canManageTour(tid) {
+      return isAdmin() || (tourExists(tid) && isManagerOf(tour(tid)));
+    }
+
+    function canScoreTour(tid) {
+      return canManageTour(tid) || (tourExists(tid) && isRefereeOf(tour(tid)));
+    }
+
+    // =================================================================
+    // USERS
+    // =================================================================
     function isValidUser(data) {
       return ('uid' in data && data.uid is string && data.uid.size() <= 128) &&
              ('email' in data && data.email is string && data.email.size() <= 256) &&
@@ -46,111 +116,207 @@ service cloud.firestore {
              ('role' in data && data.role is string && (data.role == "user" || data.role == "admin"));
     }
 
-    match /users/{userId} {
-      allow read: if isSignedIn();
-      
-      allow create: if isEmailVerified() && 
-                    userId == request.auth.uid && 
-                    isValidUser(incoming()) && 
-                    incoming().uid == request.auth.uid &&
-                    // Forbid users from assigning themselves admin role
-                    (('role' in incoming() && incoming().role == "user") || isAdmin());
-                    
-      allow update: if isEmailVerified() && 
-                    (userId == request.auth.uid || isAdmin()) && 
-                    isValidUser(incoming()) &&
-                    // Role is an immortal/protected field for standard users
-                    (!('role' in existing()) || !('role' in incoming()) || incoming().role == existing().role || isAdmin()) &&
-                    (!('uid' in existing()) || !('uid' in incoming()) || incoming().uid == existing().uid) &&
-                    (!('email' in existing()) || !('email' in incoming()) || incoming().email == existing().email);
-                    
-      allow delete: if isAdmin();
+    // Field chỉ admin được đổi
+    function userProtectedKeys() {
+      return ['role', 'isGlobalAdmin', 'vscPoints', 'uid', 'email'];
     }
 
-    // --- Tournaments ---
+    // Người dùng chỉ được tự "phạt" mình (luồng chống spam tạo giải), không được tự gỡ phạt
+    function banFieldsOk() {
+      return (!changed().hasAny(['isBanned']) || incoming().isBanned == true) &&
+             (!changed().hasAny(['wasRestrictedBefore']) || incoming().wasRestrictedBefore == true) &&
+             (!changed().hasAny(['banUntil']) || incoming().banUntil >= existing().get('banUntil', 0));
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                    userId == uid() &&
+                    isValidUser(incoming()) &&
+                    incoming().uid == uid() &&
+                    (incoming().role == "user" || isAdmin()) &&
+                    (!('isGlobalAdmin' in incoming()) || isAdmin()) &&
+                    (incoming().get('vscPoints', 0) == 0 || isAdmin());
+
+      allow update: if isSignedIn() && isValidUser(incoming()) && (
+                      isAdmin() ||
+                      // Chính chủ: không được đổi field bảo vệ, không tự gỡ phạt
+                      (userId == uid() && !changed().hasAny(userProtectedKeys()) && banFieldsOk()) ||
+                      // Trưởng CLB cập nhật tên CLB của thành viên
+                      changed().hasOnly(['club'])
+                    );
+
+      allow delete: if isAdmin();
+
+      // Nhật ký tập luyện cá nhân
+      match /training_sessions/{sessionId} {
+        allow read: if isSignedIn() && userId == uid();
+        allow create, update: if isSignedIn() && isValidId(sessionId) && userId == uid() && incoming().userId == uid();
+        allow delete: if isSignedIn() && isValidId(sessionId) && userId == uid();
+      }
+    }
+
+    // =================================================================
+    // TOURNAMENTS
+    // =================================================================
     function isValidTournament(data) {
       return (!('id' in data) || data.id is string) &&
              (!('matchName' in data) || data.matchName is string) &&
              (!('competitionMode' in data) || data.competitionMode is string);
     }
 
+    // Field chỉ quản lý giải được đổi (trọng tài không được đụng)
+    function tourStaffKeys() {
+      return ['creatorId', 'creatorEmail', 'subAdmins', 'referees', 'headReferee', 'isPublic', 'isNational'];
+    }
+
     match /tournaments/{tournamentId} {
-      allow read: if true; // Public spectators need to access scores & brackets
-      
-      allow create: if isValidId(tournamentId) &&
-                    isValidTournament(incoming());
-                    
-      allow update: if isValidId(tournamentId) && 
-                    isValidTournament(incoming());
-                    
-      allow delete: if isValidId(tournamentId) && (
-                      !('creatorId' in existing()) ||
-                      (
-                        isEmailVerified() && (
-                          isAdmin() ||
-                          ('creatorId' in existing() && existing().creatorId == request.auth.uid) ||
-                          ('subAdmins' in existing() && existing().subAdmins is list && request.auth.token != null && 'email' in request.auth.token && request.auth.token.email in existing().subAdmins)
-                        )
-                      )
+      allow read: if true;
+
+      allow create: if isSignedIn() &&
+                    isValidId(tournamentId) &&
+                    isValidTournament(incoming()) &&
+                    incoming().creatorId == uid();
+
+      allow update: if isValidId(tournamentId) && isValidTournament(incoming()) && (
+                      // Quản lý giải: toàn quyền, nhưng chỉ admin đổi được chủ giải
+                      (isManagerOf(existing()) && (!changed().hasAny(['creatorId']) || isAdmin())) ||
+                      // Trọng tài: điều khiển thi đấu, không đổi nhân sự
+                      (isRefereeOf(existing()) && !changed().hasAny(tourStaffKeys())) ||
+                      // VĐV tự bốc thăm số báo danh
+                      (isSignedIn() && changed().hasOnly(['drawnNumbers', 'drawMethods', 'teamDrawnNumbers', 'teamDrawMethods', 'updatedAt'])) ||
+                      // Khán giả: chỉ tăng lượt xem
+                      (changed().hasOnly(['viewCount', 'updatedAt']) &&
+                        incoming().viewCount is int &&
+                        incoming().viewCount > existing().get('viewCount', 0) &&
+                        incoming().viewCount <= existing().get('viewCount', 0) + 5)
                     );
 
+      allow delete: if isValidId(tournamentId) && isManagerOf(existing());
+
+      // Định dạng cũ (legacy) — chỉ đọc công khai, ghi theo quyền quản lý
       match /payloads/{payloadId} {
         allow read: if true;
-        allow write: if true;
+        allow write: if canManageTour(tournamentId);
       }
     }
 
-    // --- VSC Official System Athletes ---
-    match /vsc_system_athletes/{documentId} {
-      allow read: if true;
-      allow write: if isEmailVerified() && isValidId(documentId);
-    }
-
-    // --- Decoupled Tournament Data Collections ---
+    // ---------- Dữ liệu tách rời của giải (mỗi giải 1 document) ----------
     match /vsc_tournament_athletes/{tournamentId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if canManageTour(tournamentId);
     }
     match /vsc_tournament_team_athletes/{tournamentId} {
       allow read: if true;
-      allow write: if true;
-    }
-    match /vsc_tournament_input_athletes/{tournamentId} {
-      allow read: if true;
-      allow write: if true;
-    }
-    match /vsc_tournament_team_input_athletes/{tournamentId} {
-      allow read: if true;
-      allow write: if true;
-    }
-    match /vsc_tournament_master_athletes/{tournamentId} {
-      allow read: if true;
-      allow write: if true;
+      allow write: if canManageTour(tournamentId);
     }
     match /vsc_tournament_team_master_athletes/{tournamentId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if canManageTour(tournamentId);
     }
     match /vsc_tournament_clubs/{tournamentId} {
       allow read: if true;
-      allow write: if true;
+      allow write: if canManageTour(tournamentId);
     }
+
+    // Điểm do trọng tài nhập
+    match /vsc_tournament_input_athletes/{tournamentId} {
+      allow read: if true;
+      allow write: if canScoreTour(tournamentId);
+    }
+    match /vsc_tournament_team_input_athletes/{tournamentId} {
+      allow read: if true;
+      allow write: if canScoreTour(tournamentId);
+    }
+
+    // Danh sách đăng ký: quản lý toàn quyền; người dùng chỉ được THÊM ĐÚNG 1 VĐV vào cuối danh sách
+    match /vsc_tournament_master_athletes/{tournamentId} {
+      allow read: if true;
+      allow create: if canManageTour(tournamentId) ||
+                    (isSignedIn() && tourExists(tournamentId) && incoming().list is list && incoming().list.size() == 1);
+      allow update: if canManageTour(tournamentId) || (
+                      isSignedIn() &&
+                      changed().hasOnly(['list']) &&
+                      incoming().list.size() == existing().list.size() + 1 &&
+                      incoming().list[0:existing().list.size()] == existing().list
+                    );
+      allow delete: if canManageTour(tournamentId);
+    }
+
+    // Nhật ký: ban tổ chức/trọng tài ghi tự do; người khác chỉ được thêm (độ dài tăng)
     match /vsc_tournament_audit_logs/{tournamentId} {
       allow read: if true;
-      allow write: if true;
+      allow create, update: if canScoreTour(tournamentId) || (
+                      isSignedIn() && tourExists(tournamentId) &&
+                      incoming().auditLog is string &&
+                      incoming().auditLog.size() > (resource == null ? 0 : existing().get('auditLog', '').size())
+                    );
+      allow delete: if canManageTour(tournamentId);
     }
 
-    // --- VSC Versus Tournaments & Matches (Cup Play) ---
-    match /versus_tournaments/{documentId} {
-      allow read: if true;
-      allow write: if true;
-    }
-    match /versus_matches/{documentId} {
-      allow read: if true;
-      allow write: if true;
+    // =================================================================
+    // VERSUS (Cup)
+    // =================================================================
+    function versusPath(vid) {
+      return /databases/$(database)/documents/versus_tournaments/$(vid);
     }
 
-    // --- VSC Official System Clubs ---
+    function canRunVersus(vid) {
+      return isAdmin() ||
+        (exists(versusPath(vid)) && (isManagerOf(get(versusPath(vid)).data) || isRefereeOf(get(versusPath(vid)).data))) ||
+        (tourExists(vid) && (isManagerOf(tour(vid)) || isRefereeOf(tour(vid))));
+    }
+
+    match /versus_tournaments/{versusId} {
+      allow read: if true;
+      allow create: if isSignedIn() && incoming().get('creatorId', '') == uid();
+      allow update: if (isManagerOf(existing()) && (!changed().hasAny(['creatorId']) || isAdmin())) ||
+                    (isRefereeOf(existing()) && !changed().hasAny(tourStaffKeys()));
+      allow delete: if isManagerOf(existing());
+    }
+
+    match /versus_matches/{matchId} {
+      allow read: if true;
+      // Cho phép tạo trận khi giải cup vừa được tạo (chưa kịp tồn tại) để không vỡ luồng tạo giải
+      allow create: if isSignedIn() && (
+                      canRunVersus(incoming().get('versusTournamentId', '-')) ||
+                      !exists(versusPath(incoming().get('versusTournamentId', '-')))
+                    );
+      allow update: if canRunVersus(existing().get('versusTournamentId', '-'));
+      allow delete: if canRunVersus(existing().get('versusTournamentId', '-'));
+    }
+
+    // =================================================================
+    // VĐV HỆ THỐNG
+    // =================================================================
+    function athleteIsMine(data) {
+      return hasEmail() && data.get('email', '') is string && data.get('email', '').lower() == myEmail();
+    }
+
+    match /vsc_system_athletes/{documentId} {
+      allow read: if true;
+
+      // Tạo hồ sơ mới: điểm VSC bắt đầu từ 0
+      allow create: if isSignedIn() && isValidId(documentId) &&
+                    (isAdmin() || incoming().get('vscPoints', 0) == 0);
+
+      allow update: if isSignedIn() && isValidId(documentId) && (
+                      isAdmin() ||
+                      // Chính chủ sửa hồ sơ, không tự đổi điểm VSC / email
+                      (athleteIsMine(existing()) && !changed().hasAny(['vscPoints', 'email'])) ||
+                      // Hồ sơ chưa liên kết email: người dùng liên kết vào email của chính mình
+                      (existing().get('email', '') == '' && athleteIsMine(incoming()) && !changed().hasAny(['vscPoints'])) ||
+                      // Trưởng CLB đồng bộ tên CLB
+                      changed().hasOnly(['team'])
+                    );
+
+      allow delete: if isAdmin();
+    }
+
+    // =================================================================
+    // CLB HỆ THỐNG
+    // =================================================================
     function isValidClub(data) {
       return ('id' in data && data.id is string) &&
              ('name' in data && data.name is string && data.name.size() <= 200) &&
@@ -167,34 +333,71 @@ service cloud.firestore {
              (!('pendingRequests' in data) || data.pendingRequests is list);
     }
 
+    function isClubOwner(data) {
+      return isSignedIn() && (
+        data.get('leaderId', '') == uid() ||
+        data.get('creatorId', '') == uid()
+      );
+    }
+
     match /vsc_system_clubs/{clubId} {
       allow read: if true;
-      allow create: if isEmailVerified() && 
-                    isValidId(clubId) && 
+
+      allow create: if isSignedIn() &&
+                    isValidId(clubId) &&
                     isValidClub(incoming()) && (
                       isAdmin() ||
-                      !('leaderId' in incoming()) ||
-                      incoming().leaderId == "" ||
-                      incoming().leaderId == request.auth.uid
+                      incoming().get('leaderId', '') == '' ||
+                      incoming().get('leaderId', '') == uid()
                     );
-      allow update: if isEmailVerified() && 
-                    isValidId(clubId) && 
-                    isValidClub(incoming());
-      allow delete: if isEmailVerified() && 
-                    isValidId(clubId) && (
+
+      allow update: if isSignedIn() && isValidId(clubId) && isValidClub(incoming()) && (
                       isAdmin() ||
-                      ('leaderId' in existing() && existing().leaderId == request.auth.uid) ||
-                      ('creatorId' in existing() && existing().creatorId == request.auth.uid)
+                      isClubOwner(existing()) ||
+                      // Người khác: gửi/huỷ yêu cầu tham gia
+                      changed().hasOnly(['pendingRequests']) ||
+                      // Thành viên tự rời CLB (danh sách chỉ được ngắn đi)
+                      (changed().hasOnly(['members']) && incoming().members.size() < existing().get('members', []).size())
                     );
+
+      allow delete: if isSignedIn() && isValidId(clubId) && (isAdmin() || isClubOwner(existing()));
     }
 
-    // --- VSC PK Challenges ---
+    // =================================================================
+    // PK THÁCH ĐẤU
+    // =================================================================
+    function isPkParty(data) {
+      return isSignedIn() && (
+        data.get('challengerUid', '') == uid() ||
+        data.get('opponentUid', '') == uid() ||
+        (hasEmail() && data.get('refereeEmail', '') is string && data.get('refereeEmail', '').lower() == myEmail())
+      );
+    }
+
     match /vsc_pk_challenges/{challengeId} {
       allow read: if true;
-      allow write: if isEmailVerified() && isValidId(challengeId);
+
+      allow create: if isSignedIn() && isValidId(challengeId) &&
+                    (incoming().get('challengerUid', '') == uid() || isAdmin());
+
+      allow update: if isSignedIn() && isValidId(challengeId) && (
+                      isAdmin() ||
+                      isPkParty(existing()) ||
+                      // Gửi / huỷ yêu cầu tham gia
+                      changed().hasOnly(['joinRequests']) ||
+                      // Nhận kèo đang mở: chỉ được điền chính mình làm đối thủ
+                      (existing().get('status', '') == 'open' &&
+                        incoming().get('opponentUid', '') == uid() &&
+                        changed().hasOnly(['opponentUid', 'opponentName', 'opponentAvatar', 'opponentAthleteId',
+                                           'opponentMembers', 'status', 'scores', 'joinRequests', 'updatedAt']))
+                    );
+
+      allow delete: if isSignedIn() && (isAdmin() || existing().get('challengerUid', '') == uid());
     }
 
-    // --- VSC Notifications ---
+    // =================================================================
+    // THÔNG BÁO
+    // =================================================================
     function isValidNotification(data) {
       return ('recipientUid' in data && data.recipientUid is string && data.recipientUid.size() <= 128) &&
              ('title' in data && data.title is string && data.title.size() <= 200) &&
@@ -202,81 +405,70 @@ service cloud.firestore {
     }
 
     match /vsc_notifications/{notificationId} {
-      allow read, list, get: if isEmailVerified() && (
-        resource.data.recipientUid == request.auth.uid || 
+      allow read: if isSignedIn() && (
+        resource.data.recipientUid == uid() ||
         resource.data.recipientUid == "all" ||
         isAdmin()
       );
-      allow create: if isEmailVerified() && isValidNotification(incoming());
-      allow update, delete: if isEmailVerified() && (
-        resource.data.recipientUid == request.auth.uid || 
+      // Chỉ admin được gửi thông báo toàn hệ thống
+      allow create: if isSignedIn() && isValidNotification(incoming()) &&
+                    (incoming().recipientUid != "all" || isAdmin());
+      allow update, delete: if isSignedIn() && (
+        resource.data.recipientUid == uid() ||
         isAdmin()
       );
     }
 
-    // --- VSC Real-time Chat Messages (Subcollections per Room) ---
+    // =================================================================
+    // CHAT PHÒNG
+    // =================================================================
     match /vsc_rooms/{roomId}/messages/{messageId} {
       allow read: if true;
-      allow create: if isEmailVerified() && isValidId(messageId) && isValidId(roomId);
-      allow update: if isEmailVerified() && isValidId(messageId) && isValidId(roomId);
-      allow delete: if isEmailVerified() && isValidId(messageId) && isValidId(roomId);
+      allow create: if isSignedIn() && isValidId(messageId) && isValidId(roomId) &&
+                    incoming().get('senderUid', '') == uid();
+      allow update: if isSignedIn() && isValidId(messageId) && isValidId(roomId) && (
+                      isAdmin() ||
+                      existing().get('senderUid', '') == uid() ||
+                      changed().hasOnly(['reactions', 'isPinned', 'pinnedBy'])
+                    );
+      allow delete: if isSignedIn() && (isAdmin() || existing().get('senderUid', '') == uid());
     }
 
-    // --- VSC Training Sessions (Subcollections per User) ---
-    match /users/{userId}/training_sessions/{sessionId} {
-      allow read: if isEmailVerified() && userId == request.auth.uid;
-      allow create, update: if isEmailVerified() && isValidId(sessionId) && userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
-      allow delete: if isEmailVerified() && isValidId(sessionId) && userId == request.auth.uid;
+    // =================================================================
+    // TIN NHẮN RIÊNG
+    // =================================================================
+    function chatPath(chatId) {
+      return /databases/$(database)/documents/vsc_chats/$(chatId);
     }
 
-    // --- VSC Private Direct Messages (DMs) ---
+    function isChatMember(chatId) {
+      return isSignedIn() && (
+        chatId.split('_').hasAny([uid()]) ||
+        get(chatPath(chatId)).data.participants.hasAny([uid()])
+      );
+    }
+
     match /vsc_chats/{chatId} {
-      allow list: if isEmailVerified() && resource.data.participants.hasAny([request.auth.uid]);
-      allow get: if isEmailVerified() && (
-        chatId.matches('.*' + request.auth.uid + '.*') || (
-          resource != null && 
-          'participants' in resource.data && 
-          resource.data.participants is list && 
-          resource.data.participants.hasAny([request.auth.uid])
-        )
+      allow list: if isSignedIn() && resource.data.participants.hasAny([uid()]);
+      allow get: if isSignedIn() && (
+        chatId.split('_').hasAny([uid()]) ||
+        (resource != null && resource.data.get('participants', []).hasAny([uid()]))
       );
-      allow create: if isEmailVerified() && (
-        chatId.matches('.*' + request.auth.uid + '.*') || (
-          request.resource != null && 
-          'participants' in request.resource.data && 
-          request.resource.data.participants is list && 
-          request.resource.data.participants.hasAny([request.auth.uid])
-        )
-      );
-      allow update: if isEmailVerified() && (
-        chatId.matches('.*' + request.auth.uid + '.*') || (
-          resource != null && 
-          'participants' in resource.data && 
-          resource.data.participants is list && 
-          resource.data.participants.hasAny([request.auth.uid])
-        )
-      );
+      allow create: if isSignedIn() &&
+                    incoming().participants is list &&
+                    incoming().participants.hasAny([uid()]);
+      allow update: if isSignedIn() && (
+        chatId.split('_').hasAny([uid()]) ||
+        resource.data.get('participants', []).hasAny([uid()])
+      ) && incoming().participants == existing().participants;
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
-        allow read, list, get: if isEmailVerified() && (
-          chatId.matches('.*' + request.auth.uid + '.*') || (
-            get(/databases/$(database)/documents/vsc_chats/$(chatId)).data.participants.hasAny([request.auth.uid])
-          )
-        );
-        allow create: if isEmailVerified() && (
-          chatId.matches('.*' + request.auth.uid + '.*') || (
-            get(/databases/$(database)/documents/vsc_chats/$(chatId)).data.participants.hasAny([request.auth.uid])
-          )
-        ) && request.resource.data.senderId == request.auth.uid;
-        allow update: if isEmailVerified() && (
-          chatId.matches('.*' + request.auth.uid + '.*') || (
-            get(/databases/$(database)/documents/vsc_chats/$(chatId)).data.participants.hasAny([request.auth.uid])
-          )
-        );
+        allow read: if isChatMember(chatId);
+        allow create: if isChatMember(chatId) && incoming().senderId == uid();
+        allow update: if isChatMember(chatId);
         allow delete: if isAdmin();
       }
     }
   }
 }
-
