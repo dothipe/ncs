@@ -580,3 +580,106 @@ export function calculateTeamRounds(activeAthletes: Athlete[], distances: Distan
 
   return results;
 }
+
+export interface TeamTotalsOptions {
+  isDirectMode: boolean;
+  /** Giải có đánh dấu VĐV bắn chính: chỉ VĐV bắn chính được tính điểm đội. */
+  hasAnyPrimary: boolean;
+  /** Ở chế độ tổng thường, có lọc VĐV bắn chính không (BXH "500 anh em" thì không). Mặc định: có. */
+  primaryOnlyInSum?: boolean;
+  /** "all" = toàn giải; số = chỉ vòng đó. Mặc định "all". */
+  selectedRound?: "all" | number;
+  /** Kết quả cá nhân theo vòng (cần khi chọn 1 vòng). */
+  roundResults?: RoundResult[];
+}
+
+const teamKeyOf = (a: Athlete) => {
+  const raw = (a.team || "").trim();
+  return raw === "" ? "VĐV Tự Do (Không Đội)" : raw;
+};
+
+/**
+ * Tổng điểm hiển thị của từng đội (dùng chung cho BXH, bảng LED, xuất ảnh, tổng quan).
+ * Phần lẻ 0.001 x số trúng solo dùng để phân định khi bằng điểm.
+ */
+export function calculateTeamTotals(
+  activeAthletes: Athlete[],
+  distances: DistanceConfig[],
+  teamRoundResults: any[],
+  opts: TeamTotalsOptions
+): Record<string, number> {
+  const { isDirectMode, hasAnyPrimary } = opts;
+  const primaryOnlyInSum = opts.primaryOnlyInSum !== false;
+  const selectedRound = opts.selectedRound === undefined ? "all" : opts.selectedRound;
+  const roundResults = opts.roundResults || [];
+  const qualifiedIn = (rIdx: number, teamName: string) =>
+    rIdx === 0 || !!teamRoundResults[rIdx]?.qualifiedTeams?.includes(teamName);
+  const soloOf = (a: Athlete, distId?: string) => {
+    const v = distId ? a.soloHits?.[distId] : undefined;
+    return v === null || v === undefined ? 0 : v;
+  };
+
+  const scores: Record<string, number> = {};
+  const hasMaxRoundScoreConf = distances.some((d) => d.isMaxRoundScore);
+
+  if (selectedRound === "all" && hasMaxRoundScoreConf) {
+    // Mỗi VĐV lấy vòng có điểm cao nhất
+    const teamsList = Array.from(new Set(activeAthletes.map(teamKeyOf)));
+    teamsList.forEach((teamName) => {
+      const members = activeAthletes.filter(
+        (a) => teamKeyOf(a) === teamName && (hasAnyPrimary ? a.isPrimaryTeam : true) && a.status !== "Bỏ thi"
+      );
+      let teamScoreSum = 0;
+      let teamSoloSum = 0;
+      members.forEach((athlete) => {
+        let maxScore = -1;
+        let maxSoloHits = 0;
+        distances.forEach((distance, rIdx) => {
+          if (!qualifiedIn(rIdx, teamName)) return;
+          const score = readHitCount(athlete.scores[distance.id] || [], isDirectMode) * distance.multiplier;
+          if (score > maxScore) {
+            maxScore = score;
+            maxSoloHits = soloOf(athlete, distance.id);
+          }
+        });
+        teamScoreSum += maxScore >= 0 ? maxScore : 0;
+        teamSoloSum += maxSoloHits;
+      });
+      scores[teamName] = teamScoreSum + teamSoloSum * 0.001;
+    });
+    return scores;
+  }
+
+  activeAthletes.forEach((athlete) => {
+    if (primaryOnlyInSum && !(hasAnyPrimary ? athlete.isPrimaryTeam : true)) return;
+    const teamName = teamKeyOf(athlete);
+    let personalScore = 0;
+    let personalSolo = 0;
+
+    if (selectedRound === "all") {
+      const lastIdx = distances.length - 1;
+      const lastRound = distances[lastIdx];
+      if (lastRound && !lastRound.isCumulative) {
+        // Vòng cuối tính độc lập: chỉ lấy điểm vòng cuối
+        if (qualifiedIn(lastIdx, teamName)) {
+          personalScore = readHitCount(athlete.scores[lastRound.id] || [], isDirectMode) * lastRound.multiplier;
+          personalSolo = soloOf(athlete, lastRound.id);
+        }
+      } else {
+        // Cộng dồn: cộng các vòng đội còn thi đấu
+        distances.forEach((distance, rIdx) => {
+          if (!qualifiedIn(rIdx, teamName)) return;
+          personalScore += readHitCount(athlete.scores[distance.id] || [], isDirectMode) * distance.multiplier;
+          personalSolo += soloOf(athlete, distance.id);
+        });
+      }
+    } else if (qualifiedIn(selectedRound, teamName)) {
+      const stats = roundResults[selectedRound]?.scores[athlete.id];
+      personalScore = stats ? stats.displayScore : 0;
+      personalSolo += soloOf(athlete, distances[selectedRound]?.id);
+    }
+
+    scores[teamName] = (scores[teamName] || 0) + personalScore + personalSolo * 0.001;
+  });
+  return scores;
+}
