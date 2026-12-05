@@ -201,10 +201,8 @@ export const TournamentExecutionHub: React.FC<TournamentExecutionHubProps> = ({
   const calculateTotalScore = (athlete: Athlete, distances: DistanceConfig[]) => {
     let total = 0;
     distances.forEach((dist) => {
-      const shots = athlete.scores?.[dist.id] || [];
-      shots.forEach((val) => {
-        if (val === true) total += 1;
-      });
+      // Dùng chung cách đếm với bảng điểm (hỗ trợ cả chế độ nhập số trúng)
+      total += getHitCount(athlete.scores?.[dist.id] || []);
     });
     return total;
   };
