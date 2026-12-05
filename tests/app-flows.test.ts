@@ -169,6 +169,150 @@ await expectDenied("Người khác xoá giải", async () => { await as("rnd"); 
 await as("owner");
 await expectOk("Chủ giải xoá giải", () => deleteDoc(doc(db, "tournaments", T)));
 
+// ========== THÔNG TIN RIÊNG TƯ (CCCD / ngày sinh) ==========
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function lastEmit<T>(subscribe: (cb: (v: T) => void) => () => void, ms = 1500): Promise<T> {
+  let last: any;
+  const unsub = subscribe((v) => { last = v; });
+  await sleep(ms);
+  unsub();
+  return last;
+}
+await as("ath");
+await expectOk("VĐV lưu CCCD/ngày sinh: hồ sơ công khai không còn CCCD", async () => {
+  const list = await svc.getVscSystemAthletes();
+  await svc.saveVscSystemAthletes(list.map((a) => a.id === "VSC-0001" ? { ...a, idCard: "001200000001", dob: "2000-01-01" } : a));
+  const pub = (await getDoc(doc(db, "vsc_system_athletes", "VSC-0001"))).data() || {};
+  if ("idCard" in pub || "dob" in pub) throw new Error("CCCD vẫn công khai");
+  const priv = (await getDoc(doc(db, "vsc_athlete_private", "VSC-0001"))).data();
+  if (priv?.idCard !== "001200000001") throw new Error("không lưu bản riêng: " + JSON.stringify(priv));
+});
+await expectOk("VĐV thấy CCCD của chính mình trong danh sách hệ thống", async () => {
+  const list: any[] = await lastEmit((cb) => svc.subscribeToVscSystemAthletes(cb));
+  if (list.find((a) => a.id === "VSC-0001")?.idCard !== "001200000001") throw new Error("không thấy");
+});
+await as("rnd");
+await expectDenied("Người khác đọc CCCD VĐV hệ thống", () => getDoc(doc(db, "vsc_athlete_private", "VSC-0001")));
+await expectDenied("Người khác ghi đè CCCD VĐV hệ thống", () => setDoc(doc(db, "vsc_athlete_private", "VSC-0001"), { idCard: "x", dob: "" }));
+await expectOk("Người khác KHÔNG thấy CCCD trong danh sách hệ thống", async () => {
+  const list: any[] = await lastEmit((cb) => svc.subscribeToVscSystemAthletes(cb));
+  if (list.find((a) => a.id === "VSC-0001")?.idCard) throw new Error("lộ CCCD");
+});
+await as("anon");
+await expectDenied("Khán giả đọc CCCD", () => getDoc(doc(db, "vsc_athlete_private", "VSC-0001")));
+await as("admin");
+await expectOk("Admin thấy CCCD trong danh sách hệ thống", async () => {
+  const list: any[] = await lastEmit((cb) => svc.subscribeToVscSystemAthletes(cb));
+  if (list.find((a) => a.id === "VSC-0001")?.idCard !== "001200000001") throw new Error("admin không thấy");
+});
+
+await as("owner");
+let T2 = "";
+const pa1 = { id: "VSC-0001", name: "VĐV Một", team: "A", email: "ath@test.vn", idCard: "001200000001", dob: "2000-01-01", scores: {} };
+await expectOk("BTC tạo giải kèm CCCD VĐV: danh sách công khai không chứa CCCD", async () => {
+  T2 = await svc.createOnlineTournament("Giải riêng tư", users.owner.uid, users.owner.email, {
+    competitionMode: "individual", shotsCount: 10, teamShotsCount: 10, distances: [], teamDistances: [],
+    athletes: [pa1], teamAthletes: [], inputAthletes: [pa1], teamInputAthletes: [], masterAthletes: [pa1],
+    referees: [users.ref.email], subAdmins: [users.sub.email],
+  } as any);
+  for (const c of ["vsc_tournament_master_athletes", "vsc_tournament_athletes", "vsc_tournament_input_athletes"]) {
+    const l = (await getDoc(doc(db, c, T2))).data()?.list || [];
+    if (l.some((a: any) => "idCard" in a || "dob" in a)) throw new Error(`${c} còn CCCD`);
+  }
+});
+await expectOk("BTC vẫn thấy CCCD khi mở giải", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  if (t?.masterAthletes?.[0]?.idCard !== "001200000001") throw new Error("BTC không thấy CCCD");
+});
+await as("sub");
+await expectOk("Sub-admin thấy CCCD", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  if (t?.athletes?.[0]?.idCard !== "001200000001") throw new Error("sub-admin không thấy");
+});
+await expectOk("Sub-admin sửa danh sách (đã ghép CCCD) vẫn ghi được, CCCD không lộ", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  await svc.updateOnlineTournament(T2, { masterAthletes: t.masterAthletes.map((a: any) => ({ ...a, team: "A2" })) } as any, true);
+  const l = (await getDoc(doc(db, "vsc_tournament_master_athletes", T2))).data()?.list || [];
+  if (l[0]?.team !== "A2" || "idCard" in l[0]) throw new Error(JSON.stringify(l[0]));
+});
+await as("ref");
+await expectOk("Trọng tài KHÔNG thấy CCCD", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  if (!t || t.masterAthletes?.[0]?.idCard) throw new Error("lộ CCCD cho trọng tài");
+});
+await expectDenied("Trọng tài đọc bảng CCCD của giải", () => getDocs(collection(db, "vsc_tournament_private", T2, "athletes")));
+await expectOk("Trọng tài vẫn chấm điểm bình thường", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  await svc.updateOnlineTournament(T2, { inputAthletes: t.inputAthletes.map((a: any) => ({ ...a, scores: { d1: [true] } })) } as any, true);
+});
+await as("ath2");
+await expectOk("VĐV tự đăng ký giải kèm CCCD: BTC nhận được, công khai không có", async () => {
+  const cur = (await getDoc(doc(db, "vsc_tournament_master_athletes", T2))).data()?.list || [];
+  await svc.updateOnlineTournament(T2, { masterAthletes: [...cur, { id: "VSC-0002", name: "VĐV Hai", team: "B", email: "ath2@test.vn", idCard: "002", dob: "2001-02-02", scores: {} }] } as any, true);
+  const l = (await getDoc(doc(db, "vsc_tournament_master_athletes", T2))).data()?.list || [];
+  if (l.length !== 2 || "idCard" in l[1]) throw new Error(JSON.stringify(l));
+  const mine = (await getDoc(doc(db, "vsc_tournament_private", T2, "athletes", "VSC-0002"))).data();
+  if (mine?.idCard !== "002") throw new Error("không lưu bản riêng");
+});
+await as("rnd");
+await expectDenied("Người ngoài đọc CCCD VĐV trong giải", () => getDoc(doc(db, "vsc_tournament_private", T2, "athletes", "VSC-0002")));
+await expectDenied("Người ngoài ghi đè CCCD VĐV trong giải", () =>
+  setDoc(doc(db, "vsc_tournament_private", T2, "athletes", "VSC-0002"), { idCard: "x", dob: "", email: "rnd@test.vn" }));
+await as("owner");
+await expectOk("BTC thấy CCCD của VĐV tự đăng ký", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  if (t?.masterAthletes?.find((a: any) => a.id === "VSC-0002")?.idCard !== "002") throw new Error("BTC không thấy");
+});
+await expectOk("Dữ liệu cũ còn CCCD công khai: VĐV mới vẫn tự đăng ký được", async () => {
+  await setDoc(doc(db, "vsc_tournament_master_athletes", T2), { list: [{ id: "OLD-1", name: "Cũ", team: "C", idCard: "999", scores: {} }] });
+  await as("rnd");
+  const unsub = svc.subscribeToTournamentDoc(T2, () => {});
+  await sleep(1500);
+  const cur = (await getDoc(doc(db, "vsc_tournament_master_athletes", T2))).data()?.list || [];
+  await svc.updateOnlineTournament(T2, { masterAthletes: [...cur, { id: "NEW-1", name: "Mới", team: "D", email: "rnd@test.vn", idCard: "777", scores: {} }] } as any, true);
+  unsub();
+});
+await as("ath");
+await expectOk("Hồ sơ tài khoản: CCCD lưu riêng, chính chủ vẫn đọc được", async () => {
+  await svc.updateUserProfile(users.ath.uid, { cccd: "001200000001", birthDate: "2000-01-01" });
+  const pub = (await getDoc(doc(db, "users", users.ath.uid))).data() || {};
+  if ("cccd" in pub || "birthDate" in pub) throw new Error("users còn CCCD");
+  const p: any = await svc.getUserProfile(users.ath.uid);
+  if (p?.cccd !== "001200000001") throw new Error("chính chủ không đọc được");
+});
+await as("rnd");
+await expectDenied("Người khác đọc CCCD trong hồ sơ tài khoản", () => getDoc(doc(db, "vsc_user_private", users.ath.uid)));
+await expectOk("Tra cứu hồ sơ theo email không trả CCCD cho người khác", async () => {
+  const p: any = await svc.getUserProfileByEmail("ath@test.vn");
+  if (p?.cccd) throw new Error("lộ CCCD");
+});
+
+const privacy = await import("../src/lib/athletePrivacy");
+await as("admin");
+await expectOk("Admin chuyển dữ liệu cũ: CCCD rời khỏi dữ liệu công khai, BTC vẫn đọc được", async () => {
+  await setDoc(doc(db, "vsc_system_athletes", "VSC-OLD"), { id: "VSC-OLD", name: "Cũ", team: "X", email: "old@test.vn", idCard: "555", dob: "1990-01-01", vscPoints: 0 });
+  await setDoc(doc(db, "vsc_tournament_athletes", T2), { list: [{ id: "OLD-1", name: "Cũ", team: "C", idCard: "999", dob: "1999", scores: {} }] });
+  await updateDoc(doc(db, "users", users.rnd.uid), { cccd: "888", birthDate: "1988" });
+  const r = await privacy.migratePrivateAthleteData();
+  if (r.errors.length) throw new Error(r.errors.join("; "));
+  const pub = (await getDoc(doc(db, "vsc_system_athletes", "VSC-OLD"))).data() || {};
+  if ("idCard" in pub) throw new Error("VĐV hệ thống còn CCCD");
+  if ((await getDoc(doc(db, "vsc_athlete_private", "VSC-OLD"))).data()?.idCard !== "555") throw new Error("mất CCCD VĐV hệ thống");
+  const l = (await getDoc(doc(db, "vsc_tournament_athletes", T2))).data()?.list || [];
+  if ("idCard" in l[0]) throw new Error("danh sách giải còn CCCD");
+  if ((await getDoc(doc(db, "vsc_tournament_private", T2, "athletes", "OLD-1"))).data()?.idCard !== "999") throw new Error("mất CCCD trong giải");
+  const u = (await getDoc(doc(db, "users", users.rnd.uid))).data() || {};
+  if ("cccd" in u) throw new Error("users còn CCCD");
+  if ((await getDoc(doc(db, "vsc_user_private", users.rnd.uid))).data()?.cccd !== "888") throw new Error("mất CCCD tài khoản");
+  const again = await privacy.migratePrivateAthleteData();
+  if (again.systemAthletes || again.users) throw new Error("chạy lại vẫn xử lý: " + JSON.stringify(again));
+});
+await as("owner");
+await expectOk("Sau khi chuyển, BTC mở giải vẫn thấy CCCD VĐV cũ", async () => {
+  const t: any = await lastEmit((cb) => svc.subscribeToTournamentDoc(T2, (x) => cb(x)));
+  if (t?.athletes?.find((a: any) => a.id === "OLD-1")?.idCard !== "999") throw new Error("BTC không thấy");
+});
+
 // ========== HÀM GHÉP ĐIỂM (unit) ==========
 await expectOk("mergeScoreLists: 2 trọng tài sửa 2 cự ly khác nhau của cùng 1 VĐV", async () => {
   const base = [{ id: "x", scores: { d1: [false, false], d2: [false, false] } }];

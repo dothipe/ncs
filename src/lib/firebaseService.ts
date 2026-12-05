@@ -22,7 +22,39 @@ import {
 } from "../firebase";
 import { Athlete, DistanceConfig, MatchHistoryItem, Club, VSC_DEFAULT_LOGO, SystemClub, ChatMessage } from "../types";
 import { deepEqual } from "../utils/avatarHelpers";
-import { runTransaction } from "firebase/firestore";
+import { runTransaction, deleteField } from "firebase/firestore";
+import {
+  stripAthletePrivate,
+  stripPrivateList,
+  stripPrivateListPreserving,
+  extractPrivateEntries,
+  hydrateList,
+  saveTournamentPrivateEntries,
+  subscribeTournamentPrivate,
+  saveAthletePrivateEntries,
+  subscribeAthletePrivate,
+  saveUserPrivate,
+  getUserPrivate,
+  AthletePrivate,
+} from "./athletePrivacy";
+
+const ATHLETE_LIST_KEYS = [
+  "athletes",
+  "teamAthletes",
+  "inputAthletes",
+  "teamInputAthletes",
+  "masterAthletes",
+  "teamMasterAthletes",
+] as const;
+
+/** Gom phần riêng tư (CCCD, ngày sinh) từ các danh sách VĐV của 1 lần ghi giải. */
+function collectTournamentPrivate(lists: Record<string, any>): Record<string, AthletePrivate> {
+  const out: Record<string, AthletePrivate> = {};
+  ATHLETE_LIST_KEYS.forEach((k) => {
+    if (Array.isArray(lists[k])) Object.assign(out, extractPrivateEntries(lists[k]));
+  });
+  return out;
+}
 
 export interface TournamentData {
   id: string;
@@ -213,7 +245,9 @@ export async function getUserProfile(uid: string) {
   try {
     const docSnap = await getDoc(doc(db, "users", uid));
     if (docSnap.exists()) {
-      return docSnap.data();
+      const data: any = docSnap.data();
+      const priv = await getUserPrivate(uid);
+      return priv ? { ...data, ...priv } : data;
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `users/${uid}`);
@@ -470,17 +504,20 @@ export async function createOnlineTournament(
     const sanitizedPayload = sanitizeFirestoreData(payload);
     await setDoc(tourRef, sanitizedPayload);
 
+    const privateEntries = collectTournamentPrivate({ athletes, teamAthletes, inputAthletes, teamInputAthletes, masterAthletes, teamMasterAthletes });
+
     // Save heavy sub-arrays in parallel independent root-level collections
     const payloadWrites = [
-      setDoc(doc(db, "vsc_tournament_athletes", newId), { list: sanitizeFirestoreData(athletes) }),
-      setDoc(doc(db, "vsc_tournament_team_athletes", newId), { list: sanitizeFirestoreData(teamAthletes) }),
-      setDoc(doc(db, "vsc_tournament_input_athletes", newId), { list: sanitizeFirestoreData(inputAthletes) }),
-      setDoc(doc(db, "vsc_tournament_team_input_athletes", newId), { list: sanitizeFirestoreData(teamInputAthletes) }),
-      setDoc(doc(db, "vsc_tournament_master_athletes", newId), { list: sanitizeFirestoreData(masterAthletes) }),
-      setDoc(doc(db, "vsc_tournament_team_master_athletes", newId), { list: sanitizeFirestoreData(teamMasterAthletes || []) }),
+      setDoc(doc(db, "vsc_tournament_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(athletes)) }),
+      setDoc(doc(db, "vsc_tournament_team_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(teamAthletes)) }),
+      setDoc(doc(db, "vsc_tournament_input_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(inputAthletes)) }),
+      setDoc(doc(db, "vsc_tournament_team_input_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(teamInputAthletes)) }),
+      setDoc(doc(db, "vsc_tournament_master_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(masterAthletes)) }),
+      setDoc(doc(db, "vsc_tournament_team_master_athletes", newId), { list: sanitizeFirestoreData(stripPrivateList(teamMasterAthletes || [])) }),
       setDoc(doc(db, "vsc_tournament_clubs", newId), { list: sanitizeFirestoreData(clubs) }),
     ];
     await Promise.all(payloadWrites);
+    await saveTournamentPrivateEntries(newId, privateEntries);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `tournaments/${newId}`);
   }
@@ -565,8 +602,9 @@ export function mergeScoreLists(serverList: any[], localList: any[], baseList: a
 
 async function writeMergedScoreList(tournamentId: string, key: string, localList: any[]) {
   const ref = doc(db, MERGED_SCORE_COLLECTIONS[key], tournamentId);
-  const base = lastServerLists[`${tournamentId}:${key}`];
-  const cleanLocal = sanitizeFirestoreData(localList || []);
+  const rawBase = lastServerLists[`${tournamentId}:${key}`];
+  const base = rawBase ? stripPrivateList(rawBase) : rawBase;
+  const cleanLocal = sanitizeFirestoreData(stripPrivateList(localList || []));
 
   // Chưa từng nhận dữ liệu từ server (vd. vừa mở): ghi như cũ
   if (!base) {
@@ -577,7 +615,7 @@ async function writeMergedScoreList(tournamentId: string, key: string, localList
   try {
     const merged = await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
-      const serverList = snap.exists() ? (snap.data()?.list || []) : [];
+      const serverList = stripPrivateList(snap.exists() ? (snap.data()?.list || []) : []);
       const next = sanitizeFirestoreData(mergeScoreLists(serverList, cleanLocal, base));
       tx.set(ref, { list: next });
       return next;
@@ -623,13 +661,17 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
     const hasAuditLog = "auditLog" in resolvedUpdates;
 
     const subWrites: Promise<void>[] = [];
+    const privateEntries = collectTournamentPrivate(resolvedUpdates as any);
+    if (Object.keys(privateEntries).length > 0) {
+      subWrites.push(saveTournamentPrivateEntries(id, privateEntries));
+    }
     
     if (hasAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.athletes || []) }));
+      subWrites.push(setDoc(doc(db, "vsc_tournament_athletes", id), { list: sanitizeFirestoreData(stripPrivateListPreserving(resolvedUpdates.athletes || [], lastServerLists[`${id}:athletes`])) }));
       delete resolvedUpdates.athletes;
     }
     if (hasTeamAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_team_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.teamAthletes || []) }));
+      subWrites.push(setDoc(doc(db, "vsc_tournament_team_athletes", id), { list: sanitizeFirestoreData(stripPrivateListPreserving(resolvedUpdates.teamAthletes || [], lastServerLists[`${id}:teamAthletes`])) }));
       delete resolvedUpdates.teamAthletes;
     }
     if (hasInputAthletes) {
@@ -641,11 +683,11 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
       delete resolvedUpdates.teamInputAthletes;
     }
     if (hasMasterAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_master_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.masterAthletes || []) }));
+      subWrites.push(setDoc(doc(db, "vsc_tournament_master_athletes", id), { list: sanitizeFirestoreData(stripPrivateListPreserving(resolvedUpdates.masterAthletes || [], lastServerLists[`${id}:masterAthletes`])) }));
       delete resolvedUpdates.masterAthletes;
     }
     if (hasTeamMasterAthletes) {
-      subWrites.push(setDoc(doc(db, "vsc_tournament_team_master_athletes", id), { list: sanitizeFirestoreData(resolvedUpdates.teamMasterAthletes || []) }));
+      subWrites.push(setDoc(doc(db, "vsc_tournament_team_master_athletes", id), { list: sanitizeFirestoreData(stripPrivateListPreserving(resolvedUpdates.teamMasterAthletes || [], lastServerLists[`${id}:teamMasterAthletes`])) }));
       delete resolvedUpdates.teamMasterAthletes;
     }
     if (hasClubs) {
@@ -902,6 +944,12 @@ export function subscribeToTournamentDoc(id: string, callback: (tournament: Tour
     auditLog: "",
   };
   
+  let privateMap: Record<string, AthletePrivate> = {};
+  const unsubPrivate = subscribeTournamentPrivate(id, (map) => {
+    privateMap = map;
+    fireMergedCallback();
+  });
+
   const fireMergedCallback = () => {
     if (!mainData) return;
     
@@ -932,6 +980,13 @@ export function subscribeToTournamentDoc(id: string, callback: (tournament: Tour
     if (!merged.auditLog) {
       merged.auditLog = payloadData.auditLog || "";
     }
+
+    // Ghép CCCD / ngày sinh cho người có quyền (BTC, sub-admin, admin)
+    if (Object.keys(privateMap).length > 0) {
+      ATHLETE_LIST_KEYS.forEach((k) => {
+        (merged as any)[k] = hydrateList((merged as any)[k] || [], privateMap);
+      });
+    }
     
     callback(merged, mainPending);
   };
@@ -958,7 +1013,7 @@ export function subscribeToTournamentDoc(id: string, callback: (tournament: Tour
             payloadData[key] = snap.data()?.auditLog || "";
           } else {
             payloadData[key] = snap.data()?.list || [];
-            if (key in MERGED_SCORE_COLLECTIONS && !snap.metadata.hasPendingWrites) {
+            if (!snap.metadata.hasPendingWrites) {
               rememberServerList(id, key, payloadData[key]);
             }
           }
@@ -1013,6 +1068,7 @@ export function subscribeToTournamentDoc(id: string, callback: (tournament: Tour
 
   return () => {
     if (unsubMain) unsubMain();
+    unsubPrivate();
     Object.values(subUnsubs).forEach((unsub) => unsub());
   };
 }
@@ -1037,8 +1093,14 @@ export async function updateUserProfile(uid: string, profileData: {
 }) {
   try {
     const userRef = doc(db, "users", uid);
+    const { cccd, birthDate, ...publicData } = profileData;
+    const hasPrivate = cccd !== undefined || birthDate !== undefined;
+    if (hasPrivate) {
+      await saveUserPrivate(uid, { cccd, birthDate });
+    }
     await updateDoc(userRef, {
-      ...profileData,
+      ...publicData,
+      ...(hasPrivate ? { cccd: deleteField(), birthDate: deleteField() } : {}),
       updatedAt: serverTimestamp()
     });
   } catch (error) {
@@ -1049,6 +1111,12 @@ export async function updateUserProfile(uid: string, profileData: {
 /**
  * Fetches a user profile by their email
  */
+/** Ghép CCCD / ngày sinh nếu người đang xem có quyền (chính chủ hoặc admin). */
+async function withUserPrivate(uid: string, data: any) {
+  const priv = await getUserPrivate(uid);
+  return priv ? { ...data, ...priv } : data;
+}
+
 export async function getUserProfileByEmail(email: string) {
   try {
     if (!email) return null;
@@ -1059,14 +1127,14 @@ export async function getUserProfileByEmail(email: string) {
     const q1 = query(collection(db, "users"), where("email", "==", trimmedEmail));
     const snapshot1 = await getDocs(q1);
     if (!snapshot1.empty) {
-      return snapshot1.docs[0].data();
+      return withUserPrivate(snapshot1.docs[0].id, snapshot1.docs[0].data());
     }
     
     // 2. Try exact lowercase match
     const q2 = query(collection(db, "users"), where("email", "==", cleanEmail));
     const snapshot2 = await getDocs(q2);
     if (!snapshot2.empty) {
-      return snapshot2.docs[0].data();
+      return withUserPrivate(snapshot2.docs[0].id, snapshot2.docs[0].data());
     }
 
     // 3. Fallback: Search all users in-memory with case-insensitive check
@@ -1076,7 +1144,7 @@ export async function getUserProfileByEmail(email: string) {
       return data.email && data.email.toLowerCase().trim() === cleanEmail;
     });
     if (foundDoc) {
-      return foundDoc.data();
+      return withUserPrivate(foundDoc.id, foundDoc.data());
     }
   } catch (error) {
     console.error("Error fetching user profile by email:", error);
@@ -1156,10 +1224,14 @@ export async function saveVscSystemAthletes(
       serverById.set(docSnap.id, docSnap.data());
     });
 
+    // CCCD / ngày sinh lưu riêng, không nằm trong hồ sơ công khai
+    const privateEntries = extractPrivateEntries(athletes);
+
     // 1. Chỉ ghi VĐV mới hoặc VĐV có thay đổi
     const writes: Promise<void>[] = [];
-    athletes.forEach((athlete) => {
-      if (!athlete || !athlete.id) return;
+    athletes.forEach((rawAthlete) => {
+      if (!rawAthlete || !rawAthlete.id) return;
+      const athlete = stripAthletePrivate(rawAthlete);
       const docRef = doc(db, "vsc_system_athletes", athlete.id);
       const serverData = serverById.get(athlete.id);
 
@@ -1170,16 +1242,18 @@ export async function saveVscSystemAthletes(
       }
 
       const { vscPoints, ...rest } = athlete as any;
-      const merged: any = { ...serverData, ...rest };
+      const merged: any = stripAthletePrivate({ ...serverData, ...rest });
       if (options.includeVscPoints && vscPoints !== undefined && vscPoints !== null) {
         merged.vscPoints = vscPoints;
       }
       const nextData = sanitizeFirestoreData(merged);
-      if (!deepEqual(nextData, serverData)) {
+      // So sánh bỏ qua CCCD/ngày sinh cũ còn sót trong hồ sơ công khai: chỉ ghi khi thật sự đổi
+      if (!deepEqual(nextData, stripAthletePrivate(serverData))) {
         writes.push(setDoc(docRef, nextData));
       }
     });
     await Promise.all(writes);
+    await saveAthletePrivateEntries(privateEntries);
 
     // 2. Xoá VĐV không còn trong danh sách — chỉ khi được phép rõ ràng
     if (options.allowDelete) {
@@ -1240,7 +1314,22 @@ export async function getVscSystemAthletes(): Promise<Athlete[]> {
  */
 export function subscribeToVscSystemAthletes(callback: (athletes: Athlete[]) => void) {
   const colRef = collection(db, "vsc_system_athletes");
-  return onSnapshot(colRef, (snapshot) => {
+  let publicList: Athlete[] = [];
+  let privateMap: Record<string, AthletePrivate> = {};
+  let hasEmitted = false;
+  const emit = (list: Athlete[]) => {
+    publicList = list;
+    hasEmitted = true;
+    callback(hydrateList(list, privateMap));
+  };
+  const priv = subscribeAthletePrivate(
+    () => publicList,
+    (map) => {
+      privateMap = map;
+      if (hasEmitted) callback(hydrateList(publicList, privateMap));
+    }
+  );
+  const unsubPublic = onSnapshot(colRef, (snapshot) => {
     const list: Athlete[] = [];
     snapshot.forEach((docSnap) => {
       if (docSnap.id === "global") return;
@@ -1250,18 +1339,20 @@ export function subscribeToVscSystemAthletes(callback: (athletes: Athlete[]) => 
     // Trigger auto-migration on empty list
     if (list.length === 0) {
       getVscSystemAthletes().then((migratedList) => {
-        if (migratedList && migratedList.length > 0) {
-          callback(migratedList);
-        } else {
-          callback([]);
-        }
+        emit(migratedList && migratedList.length > 0 ? migratedList : []);
+        priv.refresh();
       });
     } else {
-      callback(list);
+      emit(list);
+      priv.refresh();
     }
   }, (error) => {
     console.warn("VSC system athletes subscription failed, falling back gracefully:", error);
   });
+  return () => {
+    unsubPublic();
+    priv.unsubscribe();
+  };
 }
 
 /**

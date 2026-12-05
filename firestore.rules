@@ -554,6 +554,47 @@ service cloud.firestore {
     }
 
     // =================================================================
+    // THÔNG TIN RIÊNG TƯ VĐV (CCCD, ngày sinh)
+    // Chỉ VĐV chính chủ, admin hệ thống, BTC / sub-admin của giải đó được xem
+    // =================================================================
+    function privateAthleteOk(data) {
+      return data.keys().hasOnly(['idCard', 'dob', 'email']) &&
+             data.get('idCard', '') is string && data.get('idCard', '').size() <= 40 &&
+             data.get('dob', '') is string && data.get('dob', '').size() <= 40 &&
+             data.get('email', '') is string && data.get('email', '').size() <= 200;
+    }
+
+    match /vsc_athlete_private/{athleteId} {
+      allow read: if isAdmin() ||
+                  (hasEmail() && exists(athletePath(athleteId)) && athleteIsMine(get(athletePath(athleteId)).data));
+      allow create, update: if isSignedIn() && athleteId.size() <= 128 && privateAthleteOk(incoming()) && (
+                  isAdmin() ||
+                  (existsAfter(athletePath(athleteId)) && athleteIsMine(getAfter(athletePath(athleteId)).data))
+                );
+      allow delete: if isAdmin();
+    }
+
+    match /vsc_tournament_private/{tid}/athletes/{athleteId} {
+      allow read: if canManageTour(tid) || athleteIsMine(resource.data);
+      allow create: if isSignedIn() && athleteId.size() <= 128 && privateAthleteOk(incoming()) && (
+                  canManageTour(tid) || (tourExists(tid) && athleteIsMine(incoming()))
+                );
+      allow update: if isSignedIn() && privateAthleteOk(incoming()) && (
+                  canManageTour(tid) || (athleteIsMine(incoming()) && athleteIsMine(existing()))
+                );
+      allow delete: if canManageTour(tid);
+    }
+
+    match /vsc_user_private/{userId} {
+      allow read: if isSignedIn() && (uid() == userId || isAdmin());
+      allow create, update: if isSignedIn() && (uid() == userId || isAdmin()) &&
+                  incoming().keys().hasOnly(['cccd', 'birthDate']) &&
+                  incoming().get('cccd', '') is string && incoming().get('cccd', '').size() <= 40 &&
+                  incoming().get('birthDate', '') is string && incoming().get('birthDate', '').size() <= 40;
+      allow delete: if isSignedIn() && (uid() == userId || isAdmin());
+    }
+
+    // =================================================================
     // THÔNG BÁO
     // =================================================================
     function isValidNotification(data) {

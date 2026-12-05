@@ -1,3 +1,4 @@
+import { stripPrivateList, extractPrivateEntries, saveTournamentPrivateEntries } from "../lib/athletePrivacy";
 import React, { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { 
@@ -1164,7 +1165,7 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
         numGroups: newNumGroups,
         qualifiersPerGroup: newQualifiers,
         status: "group_stage", 
-        athletes: cupAthletes,
+        athletes: stripPrivateList(cupAthletes),
         groups,
         createdAt: serverTimestamp(),
         groupStageFormat,
@@ -1206,11 +1207,11 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
         referees: [],
         subAdmins: [],
         isPublic: true,
-        athletes: cupAthletes,
+        athletes: stripPrivateList(cupAthletes),
         teamAthletes: [],
         inputAthletes: [],
         teamInputAthletes: [],
-        masterAthletes: cupAthletes,
+        masterAthletes: stripPrivateList(cupAthletes),
         teamMasterAthletes: [],
         clubs: []
       };
@@ -1219,14 +1220,15 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
 
       // Save heavy sub-arrays in parallel independent root-level collections for homepage list subscription compatibility
       await Promise.all([
-        setDoc(doc(db, "vsc_tournament_athletes", tournId), { list: cupAthletes }),
+        setDoc(doc(db, "vsc_tournament_athletes", tournId), { list: stripPrivateList(cupAthletes) }),
         setDoc(doc(db, "vsc_tournament_team_athletes", tournId), { list: [] }),
-        setDoc(doc(db, "vsc_tournament_input_athletes", tournId), { list: cupAthletes }),
+        setDoc(doc(db, "vsc_tournament_input_athletes", tournId), { list: stripPrivateList(cupAthletes) }),
         setDoc(doc(db, "vsc_tournament_team_input_athletes", tournId), { list: [] }),
-        setDoc(doc(db, "vsc_tournament_master_athletes", tournId), { list: cupAthletes }),
+        setDoc(doc(db, "vsc_tournament_master_athletes", tournId), { list: stripPrivateList(cupAthletes) }),
         setDoc(doc(db, "vsc_tournament_team_master_athletes", tournId), { list: [] }),
         setDoc(doc(db, "vsc_tournament_clubs", tournId), { list: [] }),
       ]);
+      await saveTournamentPrivateEntries(tournId, extractPrivateEntries(cupAthletes));
 
       // 2. Generate group matches
       if (groupStageFormat === "round_robin") {
