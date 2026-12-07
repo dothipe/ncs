@@ -40,7 +40,18 @@ export type PkSettlementResult =
  * Ghi nguyên tử (1 batch): phiếu quyết toán + cộng điểm người thắng + trừ điểm người thua (không âm).
  * Gọi lại nhiều lần vẫn an toàn: mỗi trận chỉ quyết toán đúng 1 lần.
  */
-export async function settlePkWager(challengeId: string): Promise<PkSettlementResult> {
+// Gộp các lần gọi trùng lúc cho cùng 1 trận (nút ký + tự quyết toán lại có thể chạy song song)
+const inFlightSettlements = new Map<string, Promise<PkSettlementResult>>();
+
+export function settlePkWager(challengeId: string): Promise<PkSettlementResult> {
+  const running = inFlightSettlements.get(challengeId);
+  if (running) return running;
+  const p = settlePkWagerOnce(challengeId).finally(() => inFlightSettlements.delete(challengeId));
+  inFlightSettlements.set(challengeId, p);
+  return p;
+}
+
+async function settlePkWagerOnce(challengeId: string): Promise<PkSettlementResult> {
   const user = auth.currentUser;
   if (!user) return { status: "skipped", reason: "not_signed_in" };
 
@@ -94,7 +105,14 @@ export async function settlePkWager(challengeId: string): Promise<PkSettlementRe
     vscPoints: Math.max(0, loserPoints - wager),
     lastPkSettlement: challengeId,
   });
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (err) {
+    // Máy khác (đối thủ / trọng tài) vừa quyết toán xong trước: coi như đã quyết toán, không báo lỗi
+    const again = await getDoc(settlementRef).catch(() => null);
+    if (again?.exists()) return { status: "already_settled" };
+    throw err;
+  }
 
   return { status: "settled", winnerAthleteId, loserAthleteId, wager };
 }
