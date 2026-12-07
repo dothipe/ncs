@@ -8,7 +8,8 @@ import {
   createOnlineTournament,
   updateOnlineTournament,
   TournamentData,
-  getFriendlyErrorMessage
+  getFriendlyErrorMessage,
+  isCurrentUserAppAdmin,
 } from "../lib/firebaseService";
 import { auth } from "../firebase";
 import { 
@@ -129,7 +130,7 @@ export const OnlineTournamentsPanel: React.FC<OnlineTournamentsPanelProps> = ({
 
     // Client-side 15-minute pre-flight rate limit check for copying
     const lastCopyTimeStr = localStorage.getItem(`vsc_last_copy_time_${currentUser.uid}`);
-    if (lastCopyTimeStr) {
+    if (lastCopyTimeStr && !(await isCurrentUserAppAdmin())) {
       const lastCopyTime = Number(lastCopyTimeStr);
       const diff = Date.now() - lastCopyTime;
       const fifteenMins = 15 * 60 * 1000;

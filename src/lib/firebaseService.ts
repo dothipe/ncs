@@ -303,6 +303,23 @@ export async function getNextTournamentSequenceId(): Promise<string> {
 /**
  * Creates a new tournament in Firestore
  */
+const APP_ADMIN_EMAILS = ["nahnatofficial@gmail.com", "vscvietnamslingshot@gmail.com"];
+
+/** Admin app (email cứng hoặc role "admin" trong hồ sơ): toàn quyền, không bị giới hạn tạo giải. */
+export function isAppAdminAccount(email?: string | null, profile?: { role?: string } | null): boolean {
+  const e = (email || "").toLowerCase().trim();
+  return APP_ADMIN_EMAILS.includes(e) || profile?.role === "admin";
+}
+
+/** Kiểm tra tài khoản đang đăng nhập có phải admin app không. */
+export async function isCurrentUserAppAdmin(): Promise<boolean> {
+  const u = auth.currentUser;
+  if (!u) return false;
+  if (isAppAdminAccount(u.email)) return true;
+  const profile = await getUserProfile(u.uid).catch(() => null);
+  return isAppAdminAccount(u.email, profile as any);
+}
+
 export async function createOnlineTournament(
   matchName: string,
   creatorId: string,
@@ -354,8 +371,13 @@ export async function createOnlineTournament(
 ): Promise<string> {
   // 1. Fetch user profile and check for existing bans/restrictions
   const userProfile = await getUserProfile(creatorId);
+  // Admin app toàn quyền: bỏ qua giới hạn 15 phút và chống spam
+  const creatorIsAppAdmin = isAppAdminAccount(
+    auth.currentUser?.uid === creatorId ? auth.currentUser?.email : (userProfile as any)?.email,
+    userProfile as any
+  );
 
-  if (userProfile) {
+  if (userProfile && !creatorIsAppAdmin) {
     if (userProfile.isBanned) {
       throw new Error("BANNED");
     }
@@ -372,7 +394,7 @@ export async function createOnlineTournament(
     return null;
   });
 
-  if (querySnapshot) {
+  if (querySnapshot && !creatorIsAppAdmin) {
     const userTournaments: { id: string; createdTime: number; isCopied: boolean }[] = [];
     querySnapshot.forEach((docSnap) => {
       const data = docSnap.data();

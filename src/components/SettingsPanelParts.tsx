@@ -1,5 +1,5 @@
 import { AlertTriangle, Calendar, Edit2, FileDown, FileUp, Lock, Plus, RefreshCw, Settings, Shield, Target, Trash2, Trophy, Unlock, Users, X } from "lucide-react";
-import { createOnlineTournament, getFriendlyErrorMessage, updateOnlineTournament } from "../lib/firebaseService";
+import { createOnlineTournament, getFriendlyErrorMessage, isCurrentUserAppAdmin, updateOnlineTournament } from "../lib/firebaseService";
 import { auth } from "../firebase";
 import { compressImage } from "../utils/imageCompress";
 import { createPortal } from "react-dom";
@@ -588,8 +588,9 @@ export function SpNewTournamentModal(props: Record<string, any>) {
                   }
 
                   // Client-side 15-minute pre-flight rate limit check for creating a tournament
+                  const creatorIsAppAdmin = await isCurrentUserAppAdmin();
                   const lastCreateTimeStr = localStorage.getItem(`vsc_last_create_time_${currentUser.uid}`);
-                  if (lastCreateTimeStr) {
+                  if (lastCreateTimeStr && !creatorIsAppAdmin) {
                     const lastCreateTime = Number(lastCreateTimeStr);
                     const diff = Date.now() - lastCreateTime;
                     const fifteenMins = 15 * 60 * 1000;
