@@ -79,6 +79,17 @@ export const MemberManagementPanel: React.FC<MemberManagementPanelProps> = ({
     return user.vscPoints !== undefined ? user.vscPoints : 0;
   };
 
+  // CLB hiển thị: hồ sơ tài khoản trước, nếu trống thì lấy theo hồ sơ VĐV hệ thống
+  const getEffectiveClub = (user: UserProfile): string => {
+    if (user.club) return user.club;
+    const userEmail = user.email?.trim().toLowerCase();
+    const ath = systemAthletes.find((a) =>
+      (a.id && a.id.trim().toLowerCase() === user.uid.trim().toLowerCase()) ||
+      (userEmail && a.email && a.email.trim().toLowerCase() === userEmail)
+    );
+    return (ath?.team || "").trim();
+  };
+
   const handleOpenProfile = (user: UserProfile) => {
     const userEmail = user.email?.trim().toLowerCase();
     const userDisplayName = user.displayName?.trim().toLowerCase();
@@ -298,9 +309,9 @@ export const MemberManagementPanel: React.FC<MemberManagementPanelProps> = ({
                     {user.uid}
                   </td>
                   <td className="px-4 py-3.5">
-                    {user.club ? (
+                    {getEffectiveClub(user) ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-955/20 text-emerald-700 dark:text-emerald-400 rounded-lg font-black tracking-wide border border-emerald-100 dark:border-emerald-950/30">
-                        {user.club}
+                        {getEffectiveClub(user)}
                       </span>
                     ) : (
                       <span className="text-gray-400 italic font-semibold">{language === "en" ? "Unaffiliated" : "Chưa cập nhật"}</span>

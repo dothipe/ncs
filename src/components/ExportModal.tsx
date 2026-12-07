@@ -839,6 +839,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         // Capture options for high contrast sharpening
         const captureOptions = {
           pixelRatio: 2, // High DPI for crystal sharpness
+          // Ảnh nào không tải được (mất mạng, chặn CORS) thì để trống thay vì làm hỏng cả lượt xuất
+          imagePlaceholder: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
           style: {
             transform: "scale(1)",
             transformOrigin: "top left",
@@ -1127,7 +1129,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       <tr>
                         <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-4 text-center w-14 font-extrabold`}>Hạng</th>
                         <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-3 font-extrabold`}>Họ và Tên VĐV</th>
-                        <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-3 font-extrabold`}>Câu Lạc Club / Đội</th>
+                        <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-3 font-extrabold`}>Câu Lạc Bộ / Đội</th>
                         <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-3 text-center w-24 font-extrabold`}>Acc %</th>
                         <th className={`${aspectRatio === "16:9" ? "py-2.5" : "py-4"} px-4 text-right w-24 font-extrabold`}>Tổng Điểm</th>
                       </tr>
