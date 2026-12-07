@@ -141,12 +141,12 @@ export function PkCreateChallengeModal(props: Record<string, any>) {
                   >
                     {loggedInAthlete ? (
                       <option value={loggedInAthlete.id}>
-                        {loggedInAthlete.name} (VSC-{loggedInAthlete.id}) - Linked Account
+                        {loggedInAthlete.name} ({loggedInAthlete.id.startsWith("VSC-") ? loggedInAthlete.id : `VSC-${loggedInAthlete.id}`}) - Linked Account
                       </option>
                     ) : (
                       systemAthletes.map((ath) => (
                         <option key={ath.id} value={ath.id}>
-                          {ath.name} (VSC-{ath.id})
+                          {ath.name} ({ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})
                         </option>
                       ))
                     )}
@@ -307,7 +307,7 @@ export function PkCreateChallengeModal(props: Record<string, any>) {
                                 key={ath.id}
                                 onMouseDown={() => {
                                   setFormDesignatedOpponentAthleteId(ath.id);
-                                  setFormOpponentSearch(`${ath.name} (VSC-${ath.id})`);
+                                  setFormOpponentSearch(`${ath.name} (${ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})`);
                                   setShowFormOpponentSuggestions(false);
                                 }}
                                 className="px-3 py-2 text-sm hover:bg-rose-50 cursor-pointer flex items-center justify-between border-b border-gray-50 last:border-0"
@@ -790,12 +790,12 @@ export function PkEditChallengeModal(props: Record<string, any>) {
                     >
                       {loggedInAthlete ? (
                         <option value={loggedInAthlete.id}>
-                          {loggedInAthlete.name} (VSC-{loggedInAthlete.id}) - Linked Account
+                          {loggedInAthlete.name} ({loggedInAthlete.id.startsWith("VSC-") ? loggedInAthlete.id : `VSC-${loggedInAthlete.id}`}) - Linked Account
                         </option>
                       ) : (
                         systemAthletes.map((ath) => (
                           <option key={ath.id} value={ath.id}>
-                            {ath.name} (VSC-{ath.id})
+                            {ath.name} ({ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})
                           </option>
                         ))
                       )}
@@ -947,7 +947,7 @@ export function PkEditChallengeModal(props: Record<string, any>) {
                                 key={ath.id}
                                 onMouseDown={() => {
                                   setEditDesignatedOpponentAthleteId(ath.id);
-                                  setEditOpponentSearch(`${ath.name} (VSC-${ath.id})`);
+                                  setEditOpponentSearch(`${ath.name} (${ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})`);
                                   setShowEditOpponentSuggestions(false);
                                 }}
                                 className="px-3 py-2 text-sm hover:bg-blue-50 cursor-pointer flex items-center justify-between border-b border-gray-50 last:border-0"

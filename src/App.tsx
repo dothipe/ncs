@@ -304,6 +304,8 @@ export default function App() {
   // Authentication and realtime sync states
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  // Firebase Auth đã khôi phục phiên đăng nhập chưa (tránh đẩy về Trang chủ khi mở link thẳng)
+  const [authResolved, setAuthResolved] = useState(false);
   const [currentTournamentDoc, setCurrentTournamentDoc] = useState<TournamentData | null>(null);
   const [isTournamentConfigLoaded, setIsTournamentConfigLoaded] = useState(false);
   const [draftPreviewItem, setDraftPreviewItem] = useState<MatchHistoryItem | null>(null);
@@ -424,6 +426,7 @@ export default function App() {
     let unsubDoc: (() => void) | undefined;
     const unsubAuth = auth.onAuthStateChanged((user) => {
       setCurrentUser(user);
+      setAuthResolved(true);
       if (unsubDoc) {
         unsubDoc();
         unsubDoc = undefined;
@@ -623,10 +626,11 @@ export default function App() {
 
   // Keep non-logged in guests restricted to public-facing viewing tabs
   useEffect(() => {
+    if (!authResolved) return;
     if (!currentUser && !["home", "dashboard", "leaderboard", "teams", "vsc_system_directory", "vsc_clubs_directory", "pk_lobby", "guides", "versus_tournament"].includes(activeTab)) {
       setActiveTab("home");
     }
-  }, [currentUser, activeTab]);
+  }, [authResolved, currentUser, activeTab]);
   const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
   const [showExitAndCreateConfirmModal, setShowExitAndCreateConfirmModal] = useState(false);
   const [switchingTournamentData, setSwitchingTournamentData] = useState<{ id: string; tournamentName: string; targetTab?: string } | null>(null);
@@ -1060,12 +1064,18 @@ export default function App() {
     }
   }, [currentUser, vscSystemAthletes]);
 
+  // Vai trò chỉ chắc chắn khi đã biết đăng nhập và đã tải xong giải (tránh đẩy khỏi trang khi mở link thẳng)
+  const isUserRoleResolved = authResolved && (
+    !currentUser || !isOnlineTournament || (!!currentTournamentDoc && currentTournamentDoc.id === activeHistoryId)
+  );
+
   // Subscribe and publish real-time online document shifts using custom hook
   useTournamentDatabase({
     activeHistoryId,
     currentUser,
     isGlobalAdmin,
     userRole,
+    isUserRoleResolved,
     dbHasPendingWrites,
     setDbHasPendingWrites,
 

@@ -423,12 +423,12 @@ export function CpEditChallengeModal(props: Record<string, any>) {
                     >
                       {loggedInAthlete ? (
                         <option value={loggedInAthlete.id}>
-                          {loggedInAthlete.name} (VSC-{loggedInAthlete.id}) - Linked Account
+                          {loggedInAthlete.name} ({loggedInAthlete.id.startsWith("VSC-") ? loggedInAthlete.id : `VSC-${loggedInAthlete.id}`}) - Linked Account
                         </option>
                       ) : (
                         vscSystemAthletes.map((ath) => (
                           <option key={ath.id} value={ath.id}>
-                            {ath.name} (VSC-{ath.id})
+                            {ath.name} ({ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})
                           </option>
                         ))
                       )}
@@ -550,7 +550,7 @@ export function CpEditChallengeModal(props: Record<string, any>) {
                             .filter(a => a.id !== editSelectedAthleteId)
                             .map((ath) => (
                               <option key={ath.id} value={ath.id}>
-                                {ath.name} (VSC-{ath.id})
+                                {ath.name} ({ath.id.startsWith("VSC-") ? ath.id : `VSC-${ath.id}`})
                               </option>
                             ))}
                         </select>

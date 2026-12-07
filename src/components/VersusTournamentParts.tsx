@@ -1104,7 +1104,7 @@ export function VsGroupStage(props: Record<string, any>) {
                       </div>
 
                       {/* Scoring button trigger */}
-                      {isAdmin && coordinateMode && (
+                      {isAdmin && coordinateMode && !!match.playerA?.id && !!match.playerB?.id && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1292,7 +1292,7 @@ export function VsKnockout(props: Record<string, any>) {
                          </span>
                        </div>
 
-                      {isAdmin && coordinateMode && (
+                      {isAdmin && coordinateMode && !!match.playerA?.id && !!match.playerB?.id && (
                         <button
                           type="button"
                           onClick={() => {

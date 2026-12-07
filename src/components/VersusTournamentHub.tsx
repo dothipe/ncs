@@ -354,6 +354,8 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
   initialCreateMode,
 }) => {
   const isAdmin = userRole === "admin" || isExecutor;
+  // Trọng tài của giải được ghi nhận kết quả trận (không được sinh nhánh / xoá giải)
+  const canScoreCup = isAdmin || userRole === "referee";
 
   const renderAthleteAvatar = (athId: string, name: string) => {
     return renderAthleteAvatarGlobal(athId, name, selectedTournament);
@@ -1588,6 +1590,14 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
   const handleSaveMatchScore = async () => {
     if (!scoringMatch || !selectedTournament) return;
 
+    // Trận chưa đủ 2 đấu thủ (chờ người thắng trận trước, hoặc trận miễn đấu) thì không ghi kết quả
+    if (!scoringMatch.playerA?.id || !scoringMatch.playerB?.id) {
+      alert(language === "en"
+        ? "This match does not have both players yet."
+        : "Trận này chưa đủ 2 đấu thủ, chưa thể ghi kết quả.");
+      return;
+    }
+
     const sA = scoreA !== "" ? parseInt(scoreA) : null;
     const sB = scoreB !== "" ? parseInt(scoreB) : null;
 
@@ -1872,7 +1882,7 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
           </span>
         </div>
 
-        {isAdmin && coordinateMode && (
+        {canScoreCup && coordinateMode && !!match.playerA?.id && !!match.playerB?.id && (
           <button
             type="button"
             onClick={() => {
@@ -1936,7 +1946,7 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                {isAdmin && (
+                {canScoreCup && (
                   <button
                     type="button"
                     onClick={() => setCoordinateMode(!coordinateMode)}
@@ -2050,12 +2060,12 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
 
           {/* Sub-tab 1: Group Stage (Bảng Đấu Soccer Table Style) */}
           {activeSubTab === "group_stage" && (
-            <VsGroupStage coordinateMode={coordinateMode} groupStandings={groupStandings} handleSaveGroupScore={handleSaveGroupScore} isAdmin={isAdmin} language={language} matches={matches} renderAthleteAvatar={renderAthleteAvatar} selectedGroupFilter={selectedGroupFilter} selectedTournament={selectedTournament} setScoreA={setScoreA} setScoreB={setScoreB} setScoringMatch={setScoringMatch} setSelectedGroupFilter={setSelectedGroupFilter} />
+            <VsGroupStage coordinateMode={coordinateMode} groupStandings={groupStandings} handleSaveGroupScore={handleSaveGroupScore} isAdmin={canScoreCup} language={language} matches={matches} renderAthleteAvatar={renderAthleteAvatar} selectedGroupFilter={selectedGroupFilter} selectedTournament={selectedTournament} setScoreA={setScoreA} setScoreB={setScoreB} setScoringMatch={setScoringMatch} setSelectedGroupFilter={setSelectedGroupFilter} />
           )}
 
           {/* Sub-tab 2: Knockout Bracket Tree view */}
           {activeSubTab === "knockout" && (
-            <VsKnockout actionLoading={actionLoading} coordinateMode={coordinateMode} handleDrawSemifinals={handleDrawSemifinals} isAdmin={isAdmin} language={language} matches={matches} renderAthleteAvatar={renderAthleteAvatar} renderMatchCard={renderMatchCard} selectedTournament={selectedTournament} semiPlayers={semiPlayers} setScoreA={setScoreA} setScoreB={setScoreB} setScoringMatch={setScoringMatch} />
+            <VsKnockout actionLoading={actionLoading} coordinateMode={coordinateMode} handleDrawSemifinals={handleDrawSemifinals} isAdmin={canScoreCup} language={language} matches={matches} renderAthleteAvatar={renderAthleteAvatar} renderMatchCard={renderMatchCard} selectedTournament={selectedTournament} semiPlayers={semiPlayers} setScoreA={setScoreA} setScoreB={setScoreB} setScoringMatch={setScoringMatch} />
           )}
         </div>
       )}
