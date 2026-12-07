@@ -613,6 +613,8 @@ export function mergeScoreLists(serverList: any[], localList: any[], baseList: a
       if (server) result.push(server); // máy này không đổi VĐV này: lấy bản server
       return;                          // server đã xoá VĐV này: bỏ theo server
     }
+    // Máy khác đã đưa VĐV này ra khỏi bảng (vd. trọng tài khác vừa LƯU ĐIỂM): không ghi ngược lại
+    if (base && !server) return;
     result.push(mergeAthleteEntry(server, loc, base));
   });
   (serverList || []).forEach((srv) => {
@@ -754,6 +756,18 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
   }
 }
 
+// Ghi lần lượt theo từng giải: một lượt ghi điểm đang chạy dở không được về đích SAU lượt
+// "LƯU ĐIỂM" (nếu không, VĐV vừa chuyển sang bảng chính sẽ bị ghi ngược lại vào bảng Nhập Điểm).
+const tournamentWriteChains: Record<string, Promise<void>> = {};
+function runTournamentUpdateInOrder(id: string, updates: Partial<TournamentData>): Promise<void> {
+  const prev = tournamentWriteChains[id] || Promise.resolve();
+  const next = prev.catch(() => undefined).then(() => executeActualOnlineTournamentUpdate(id, updates));
+  const tail = next.catch(() => undefined);
+  tournamentWriteChains[id] = tail;
+  tail.then(() => { if (tournamentWriteChains[id] === tail) delete tournamentWriteChains[id]; });
+  return next;
+}
+
 /**
  * Updates a tournament in Firestore (e.g. updating scores, configs, referees)
  * Fully debounced to aggregate rapid user events (e.g. fast score hits) and avoid write stream exhaustion!
@@ -787,7 +801,7 @@ export function updateOnlineTournament(id: string, updates: Partial<TournamentDa
     delete pendingTournamentUpdates[id];
     delete pendingTournamentPromises[id];
 
-    executeActualOnlineTournamentUpdate(id, finalUpdates)
+    runTournamentUpdateInOrder(id, finalUpdates)
       .then(() => {
         promisesToResolve.forEach((p) => p.resolve());
       })
@@ -811,7 +825,7 @@ export function updateOnlineTournament(id: string, updates: Partial<TournamentDa
     delete pendingTournamentPromises[id];
 
     try {
-      await executeActualOnlineTournamentUpdate(id, finalUpdates);
+      await runTournamentUpdateInOrder(id, finalUpdates);
       promisesToResolve.forEach((p) => p.resolve());
     } catch (err) {
       promisesToResolve.forEach((p) => p.reject(err));

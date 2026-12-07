@@ -12,7 +12,8 @@
     "test:rules": "firebase emulators:exec --config firebase.test.json --only firestore --project demo-vsc \"node tests/firestore-rules.test.mjs\"",
     "test:flows": "firebase emulators:exec --config firebase.test.json --only auth,firestore --project ncs-vscs-asia \"cross-env VSC_EMULATOR=1 tsx tests/app-flows.test.ts\"",
     "test": "npm run test:scoring && npm run test:rules && npm run test:flows",
-    "test:scoring": "tsx tests/scoring.test.ts"
+    "test:scoring": "tsx tests/scoring.test.ts",
+    "test:e2e": "firebase emulators:exec --config firebase.test.json --only auth,firestore --project ncs-vscs-asia \"playwright test\""
   },
   "dependencies": {
     "@capacitor/android": "^8.4.0",
@@ -35,6 +36,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",
+    "@playwright/test": "^1.63.0",
     "@types/express": "^4.17.21",
     "@types/jszip": "^3.4.0",
     "@types/node": "^22.14.0",

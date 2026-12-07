@@ -406,7 +406,19 @@ export const useTournamentDatabase = ({
               inputAthletes,
               teamInputAthletes
             };
-        await updateOnlineTournament(activeHistoryId, payload, hasConfigOrRosterChanges);
+        // Chỉ gửi những phần thực sự khác bản trên server. Gửi lại phần không đổi (vd. bảng Nhập Điểm
+        // cũ trên máy BTC) có thể ghi đè thay đổi vừa đến từ trọng tài khác.
+        const docAny: any = currentTournamentDoc || {};
+        const changedPayload: Partial<TournamentData> = {};
+        (Object.keys(payload) as (keyof TournamentData)[]).forEach((k) => {
+          const serverVal = docAny[k];
+          const localVal = (payload as any)[k];
+          if (k === "laneCapacity" ? localVal !== serverVal : !deepEqual(localVal, serverVal)) {
+            (changedPayload as any)[k] = localVal;
+          }
+        });
+        if (Object.keys(changedPayload).length === 0) return;
+        await updateOnlineTournament(activeHistoryId, changedPayload, hasConfigOrRosterChanges);
       } catch (err) {
         console.error("Cloud synchronization failed:", err);
       }
