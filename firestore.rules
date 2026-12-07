@@ -203,13 +203,23 @@ service cloud.firestore {
     }
 
     // ---------- Dữ liệu tách rời của giải (mỗi giải 1 document) ----------
+    // Bảng Ghi Điểm chính: quản lý toàn quyền; trọng tài được lưu điểm (chuyển từ bảng Nhập Điểm sang)
+    // nhưng không được xoá bớt VĐV khỏi danh sách.
+    function refereeScoreListOk(tid) {
+      return canScoreTour(tid) &&
+             incoming().keys().hasOnly(['list']) &&
+             incoming().list is list &&
+             (resource == null || incoming().list.size() >= existing().get('list', []).size());
+    }
     match /vsc_tournament_athletes/{tournamentId} {
       allow read: if true;
-      allow write: if canManageTour(tournamentId);
+      allow create, update: if canManageTour(tournamentId) || refereeScoreListOk(tournamentId);
+      allow delete: if canManageTour(tournamentId);
     }
     match /vsc_tournament_team_athletes/{tournamentId} {
       allow read: if true;
-      allow write: if canManageTour(tournamentId);
+      allow create, update: if canManageTour(tournamentId) || refereeScoreListOk(tournamentId);
+      allow delete: if canManageTour(tournamentId);
     }
     match /vsc_tournament_team_master_athletes/{tournamentId} {
       allow read: if true;
@@ -271,9 +281,12 @@ service cloud.firestore {
     match /versus_tournaments/{versusId} {
       allow read: if true;
       allow create: if isSignedIn() && incoming().get('creatorId', '') == uid();
-      allow update: if (isManagerOf(existing()) && (!changed().hasAny(['creatorId']) || isAdmin())) ||
-                    (isRefereeOf(existing()) && !changed().hasAny(tourStaffKeys()));
-      allow delete: if isManagerOf(existing());
+      // Giải cup cũ không lưu creatorId: dùng quyền của bản ghi tournaments/{versusId} đi kèm
+      allow update: if ((isManagerOf(existing()) || (tourExists(versusId) && isManagerOf(tour(versusId)))) &&
+                       (!changed().hasAny(['creatorId']) || isAdmin())) ||
+                    ((isRefereeOf(existing()) || (tourExists(versusId) && isRefereeOf(tour(versusId)))) &&
+                       !changed().hasAny(tourStaffKeys()));
+      allow delete: if isManagerOf(existing()) || (tourExists(versusId) && isManagerOf(tour(versusId)));
     }
 
     match /versus_matches/{matchId} {

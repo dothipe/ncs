@@ -318,7 +318,11 @@ export function InputScoresWorkspace({
               if (unselected.length === 0) {
                 return (
                   <div className="text-center py-8 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                    {language === "en" ? "All athletes in the system are already present in this Input Board." : "Tất cả vận động viên trong hệ thống hiện đã có mặt ở bảng Nhập Điểm này."}
+                    {competitionMode === "team" && !masterAthletes.some((m) => m.isPrimaryTeam)
+                      ? (language === "en"
+                        ? "No athlete is marked as a primary team shooter yet. Tick \"BẮN CHÍNH\" in Tournament Athletes first."
+                        : "Chưa có VĐV nào được đánh dấu BẮN CHÍNH cho đội. Hãy tích \"BẮN CHÍNH\" ở mục Quản lý VĐV giải trước.")
+                      : (language === "en" ? "All athletes in the system are already present in this Input Board." : "Tất cả vận động viên trong hệ thống hiện đã có mặt ở bảng Nhập Điểm này.")}
                   </div>
                 );
               }

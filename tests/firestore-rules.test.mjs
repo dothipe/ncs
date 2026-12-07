@@ -50,8 +50,11 @@ await t("admin edits any", assertSucceeds(updateDoc(doc(admin, "tournaments", T)
 await t("anon cannot write scores", assertFails(setDoc(doc(anon, "vsc_tournament_input_athletes", T), { list: [] })));
 await t("random cannot write scores", assertFails(setDoc(doc(rnd, "vsc_tournament_input_athletes", T), { list: [] })));
 await t("referee writes scores", assertSucceeds(setDoc(doc(ref, "vsc_tournament_input_athletes", T), { list: [{ id: "a1" }] })));
-await t("referee cannot write roster", assertFails(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [] })));
-await t("owner writes roster", assertSucceeds(setDoc(doc(owner, "vsc_tournament_athletes", T), { list: [] })));
+await t("owner writes roster", assertSucceeds(setDoc(doc(owner, "vsc_tournament_athletes", T), { list: [{ id: "a1" }, { id: "a2" }] })));
+await t("referee saves main scores", assertSucceeds(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [{ id: "a1", scores: { d1: 5 } }, { id: "a2" }] })));
+await t("referee cannot shrink roster", assertFails(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [{ id: "a1" }] })));
+await t("referee cannot add other fields", assertFails(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [{ id: "a1" }, { id: "a2" }], x: 1 })));
+await t("random cannot save main scores", assertFails(setDoc(doc(rnd, "vsc_tournament_athletes", T), { list: [{ id: "a1" }, { id: "a2" }] })));
 await t("user registers 1 athlete (append)", assertSucceeds(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [{ id: "a1", name: "A" }, { id: "a2", name: "B" }] })));
 await t("user cannot wipe registrations", assertFails(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [] })));
 await t("user cannot replace registrations", assertFails(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [{ id: "zz" }, { id: "a2", name: "B" }, { id: "a3" }] })));
@@ -99,6 +102,21 @@ await t("react to others message", assertSucceeds(updateDoc(doc(u1, "vsc_rooms",
 await t("DM: create own chat", assertSucceeds(setDoc(doc(u1, "vsc_chats", "rnd_u1"), { participants: ["rnd", "u1"] })));
 await t("DM: outsider cannot read", assertFails(getDoc(doc(c1, "vsc_chats", "rnd_u1"))));
 await t("DM: send message", assertSucceeds(setDoc(doc(rnd, "vsc_chats", "rnd_u1", "messages", "x1"), { senderId: "rnd", text: "hi" })));
+
+// versus cup
+await t("create cup as self", assertSucceeds(setDoc(doc(owner, "versus_tournaments", "tour-versus-1"), { id: "tour-versus-1", creatorId: "owner", status: "group_stage" })));
+await t("cannot create cup for others", assertFails(setDoc(doc(rnd, "versus_tournaments", "tour-versus-2"), { id: "tour-versus-2", creatorId: "owner" })));
+await t("cup creator updates cup", assertSucceeds(updateDoc(doc(owner, "versus_tournaments", "tour-versus-1"), { status: "knockout" })));
+await t("random cannot update cup", assertFails(updateDoc(doc(rnd, "versus_tournaments", "tour-versus-1"), { status: "completed" })));
+await env.withSecurityRulesDisabled(async (c) => {
+  const db = c.firestore();
+  await setDoc(doc(db, "versus_tournaments", "tour-versus-old"), { id: "tour-versus-old", status: "group_stage" });
+  await setDoc(doc(db, "tournaments", "tour-versus-old"), { id: "tour-versus-old", matchName: "Cup", creatorId: "owner", referees: ["ref@x.com"] });
+});
+await t("legacy cup: owner via tournament doc", assertSucceeds(updateDoc(doc(owner, "versus_tournaments", "tour-versus-old"), { status: "knockout" })));
+await t("legacy cup: referee via tournament doc", assertSucceeds(updateDoc(doc(ref, "versus_tournaments", "tour-versus-old"), { athleteScores: { a: 1 } })));
+await t("legacy cup: referee cannot take ownership", assertFails(updateDoc(doc(ref, "versus_tournaments", "tour-versus-old"), { creatorId: "refu" })));
+await t("legacy cup: random denied", assertFails(updateDoc(doc(rnd, "versus_tournaments", "tour-versus-old"), { status: "x" })));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup();
