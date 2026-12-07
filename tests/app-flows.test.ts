@@ -176,8 +176,28 @@ await expectOk("Người dùng khác tạo giải của riêng mình", async () 
   } as any);
   await svc.updateOnlineTournament(id, { location: "HCM" } as any, true);
 });
+await expectOk("Người dùng thường tạo giải thứ 2 ngay lập tức bị giới hạn 15 phút", async () => {
+  const err = await svc.createOnlineTournament("Giải rnd 2", users.rnd.uid, users.rnd.email, {
+    competitionMode: "individual", shotsCount: 10, teamShotsCount: 10, distances: [], teamDistances: [],
+    athletes: [], teamAthletes: [], inputAthletes: [], teamInputAthletes: [], masterAthletes: [],
+  } as any).then(() => null, (e: any) => String(e?.message || e));
+  if (!err || !err.includes("RATE_LIMIT_CREATE")) throw new Error("không bị giới hạn: " + err);
+});
 await as("admin");
 await expectOk("Admin sửa giải bất kỳ", () => svc.updateOnlineTournament(T, { location: "Đà Nẵng" } as any, true));
+await expectOk("Admin tạo nhiều giải liên tiếp không bị giới hạn 15 phút / chống spam", async () => {
+  const ids: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    ids.push(await svc.createOnlineTournament("Giải admin " + i, users.admin.uid, users.admin.email, {
+      competitionMode: "individual", shotsCount: 10, teamShotsCount: 10, distances: [], teamDistances: [],
+      athletes: [], teamAthletes: [], inputAthletes: [], teamInputAthletes: [], masterAthletes: [],
+    } as any));
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  for (const id of ids) if (!(await getDoc(doc(db, "tournaments", id))).exists()) throw new Error("giải admin bị xoá: " + id);
+  const p: any = (await getDoc(doc(db, "users", users.admin.uid))).data() || {};
+  if (p.banUntil || p.isBanned) throw new Error("admin bị khoá");
+});
 await as("owner");
 await expectDenied("Người khác xoá giải", async () => { await as("rnd"); await deleteDoc(doc(db, "tournaments", T)); });
 await as("owner");

@@ -199,6 +199,7 @@ export function PkCreateChallengeModal(props: Record<string, any>) {
                       />
                       <p className="text-[10px] text-amber-600 dark:text-amber-400/80 font-medium">
                         Điểm VSC cược này sẽ bị trừ khỏi người THUA và cộng cho người THẮNG. Kết quả HÒA giữ nguyên điểm. Hết số điểm này bạn cần phải liên hệ Admin để cấp điểm.
+                        {" "}Tối đa: <b>{selectedAthleteVscPoints} VSC</b> (số điểm bạn đang có).
                       </p>
                     </div>
                   )}
