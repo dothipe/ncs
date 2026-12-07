@@ -130,6 +130,20 @@ await expectOk("Trọng tài đổi vòng đang chiếu (activeMonitor*)", () =>
   svc.updateOnlineTournament(T, { activeMonitorRoundIdx: 0, activeMonitorSquad: 1, activeMonitorEnv: "individual" } as any, true));
 await expectDenied("Trọng tài tự thêm trọng tài khác", () => svc.updateOnlineTournament(T, { referees: [users.ref.email, "x@x.vn"] } as any, true));
 await expectDenied("Trọng tài sửa danh sách VĐV", () => svc.updateOnlineTournament(T, { athletes: [] } as any, true));
+await expectOk("Trọng tài LƯU ĐIỂM bị chặn thì bảng nhập điểm không bị xoá", async () => {
+  const before = (await getDoc(doc(db, "vsc_tournament_input_athletes", T))).data()?.list || [];
+  await svc.updateOnlineTournament(T, { athletes: [], inputAthletes: [] } as any, true).then(
+    () => { throw new Error("lẽ ra phải bị chặn"); }, () => {});
+  const after = (await getDoc(doc(db, "vsc_tournament_input_athletes", T))).data()?.list || [];
+  if (after.length !== before.length || !after.length) throw new Error(`bảng nhập còn ${after.length}/${before.length}`);
+});
+await expectOk("Trọng tài LƯU ĐIỂM: chuyển điểm sang danh sách chính, xoá bảng nhập", async () => {
+  await svc.updateOnlineTournament(T, { athletes: [{ ...ath1, scores: { d1: [true, true, true, ...Array(7).fill(false)] } }], inputAthletes: [] } as any, true);
+  const main = (await getDoc(doc(db, "vsc_tournament_athletes", T))).data()?.list || [];
+  if ((main[0]?.scores?.d1 || []).filter(Boolean).length !== 3) throw new Error("điểm chính chưa lưu");
+  const inp = (await getDoc(doc(db, "vsc_tournament_input_athletes", T))).data()?.list || [];
+  if (inp.length) throw new Error("bảng nhập chưa được xoá");
+});
 await as("ath2");
 await expectOk("VĐV tự đăng ký vào giải (thêm 1 vào masterAthletes)", () =>
   svc.updateOnlineTournament(T, { masterAthletes: [ath1, ath2] } as any, true));

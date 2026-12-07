@@ -661,6 +661,9 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
     const hasAuditLog = "auditLog" in resolvedUpdates;
 
     const subWrites: Promise<void>[] = [];
+    // Ghi bảng Nhập Điểm (và nhật ký) SAU khi bảng chính đã lưu xong: nếu lưu bảng chính lỗi
+    // thì bảng Nhập Điểm vẫn giữ nguyên, không mất điểm trọng tài vừa nhập.
+    const laterWrites: (() => Promise<void>)[] = [];
     const privateEntries = collectTournamentPrivate(resolvedUpdates as any);
     if (Object.keys(privateEntries).length > 0) {
       subWrites.push(saveTournamentPrivateEntries(id, privateEntries));
@@ -675,11 +678,13 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
       delete resolvedUpdates.teamAthletes;
     }
     if (hasInputAthletes) {
-      subWrites.push(writeMergedScoreList(id, "inputAthletes", resolvedUpdates.inputAthletes || []));
+      const list = resolvedUpdates.inputAthletes || [];
+      laterWrites.push(() => writeMergedScoreList(id, "inputAthletes", list));
       delete resolvedUpdates.inputAthletes;
     }
     if (hasTeamInputAthletes) {
-      subWrites.push(writeMergedScoreList(id, "teamInputAthletes", resolvedUpdates.teamInputAthletes || []));
+      const list = resolvedUpdates.teamInputAthletes || [];
+      laterWrites.push(() => writeMergedScoreList(id, "teamInputAthletes", list));
       delete resolvedUpdates.teamInputAthletes;
     }
     if (hasMasterAthletes) {
@@ -711,6 +716,9 @@ async function executeActualOnlineTournamentUpdate(id: string, updates: Partial<
     
     if (subWrites.length > 0) {
       await Promise.all(subWrites);
+    }
+    if (laterWrites.length > 0) {
+      await Promise.all(laterWrites.map((w) => w()));
     }
   } catch (error: any) {
     if (error?.code === "not-found" || error?.message?.includes("No document to update")) {

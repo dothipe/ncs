@@ -116,6 +116,8 @@ export interface VersusTournament {
   id: string;
   tournamentId: string; // references parent activeHistoryId
   name: string;
+  creatorId?: string;
+  creatorEmail?: string;
   numGroups: number; // 2 to 32
   qualifiersPerGroup: number; // 1 to 4
   status: "setup" | "group_stage" | "knockout" | "completed";
@@ -1105,6 +1107,8 @@ export const VersusTournamentHub: React.FC<VersusTournamentHubProps> = ({
         id: tournId,
         tournamentId: activeHistoryId || "global_versus",
         name: newTournName,
+        creatorId: auth.currentUser?.uid || "system",
+        creatorEmail: auth.currentUser?.email || "system@vsc.vn",
         numGroups: newNumGroups,
         qualifiersPerGroup: newQualifiers,
         status: "group_stage", 

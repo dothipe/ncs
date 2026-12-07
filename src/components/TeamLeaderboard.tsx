@@ -479,7 +479,10 @@ export const TeamLeaderboard: React.FC<TeamLeaderboardProps> = ({
               const lastActiveRoundIdx = survivalInfo.eliminatedInRoundIdx === null ? (distances.length - 1) : survivalInfo.eliminatedInRoundIdx;
               let totalMultiplier = 0;
               let shotRoundsCount = 0;
-              for (let i = 0; i <= lastActiveRoundIdx; i++) {
+              // Vòng cuối không cộng dồn: điểm/số trúng chỉ tính vòng đó, nên số phát tối đa cũng chỉ tính vòng đó
+              const lastDist = distances[lastActiveRoundIdx];
+              const firstCountedIdx = lastDist && !lastDist.isCumulative ? lastActiveRoundIdx : 0;
+              for (let i = firstCountedIdx; i <= lastActiveRoundIdx; i++) {
                 const distI = distances[i];
                 const wasShot = athlete.scores[distI.id] && athlete.scores[distI.id].length > 0 && athlete.scores[distI.id].some(v => v !== null && v !== undefined);
                 if (wasShot) {
