@@ -40,6 +40,8 @@ async function openCoordinate(p: Page, cup: string) {
 const SCORE_BTN = /GHI NHẬN KẾT QUẢ|^Nhập điểm$/i;
 
 /** Ghi kết quả trận đầu tiên còn nút nhập. decider: tên người thắng khi hòa ở knockout / Mini PK. */
+const ALL_NAMES = ["Nguyễn Văn An", "Trần Bình", "Lê Cường", "Phạm Dũng", "Hoàng Em", "Vũ Phong"];
+
 async function scoreNext(p: Page, a: number, b: number, decider?: string) {
   await p.getByRole("button", { name: SCORE_BTN }).first().click();
   const m = p.locator(".fixed").last();
@@ -49,7 +51,10 @@ async function scoreNext(p: Page, a: number, b: number, decider?: string) {
   await p.getByRole("button", { name: "Lưu Kết Quả" }).click();
   await p.waitForTimeout(1200);
   if (decider) {
-    await m.getByRole("button", { name: decider, exact: true }).last().click();
+    // "*" = chọn đấu thủ nào cũng được (người đứng sau trong hộp thoại)
+    const names = decider === "*" ? ALL_NAMES : [decider];
+    const btn = m.getByRole("button", { name: new RegExp(`^(${names.join("|")})$`) });
+    await btn.last().click();
     await p.getByRole("button", { name: "Lưu Kết Quả" }).click();
   }
   await p.waitForTimeout(1500);
@@ -116,8 +121,7 @@ test("Cúp Mini PK: không cho ghi trận chưa đủ 2 đấu thủ; bốc thă
   // Chỉ 2 trận vòng 1 có đủ đấu thủ được hiện nút ghi kết quả (chung kết bảng đang chờ)
   await expect(btc.getByRole("button", { name: SCORE_BTN })).toHaveCount(2);
 
-  const firstRound = (await matchesOf(cup)).filter((m) => m.stage === "group" && m.playerA?.id && m.playerB?.id && m.status === "pending");
-  await scoreNext(btc, 6, 6, firstRound[0].playerB.name); // hòa -> chọn người thắng
+  await scoreNext(btc, 6, 6, "*"); // hòa -> phải chọn người thắng
   for (let i = 0; i < 3; i++) await scoreNext(btc, 8, 5);
   const group = (await matchesOf(cup)).filter((m) => m.stage === "group");
   expect(group.every((m) => m.status === "completed" && (m.winnerId || !m.playerA?.id || !m.playerB?.id))).toBe(true);

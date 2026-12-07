@@ -1818,6 +1818,11 @@ export default function App() {
           )}
 
           {/* TAB 6: QLTV MEMBER MANAGEMENT PANEL */}
+          {activeTab === "qltv" && !isGlobalAdmin && (
+            <div className="max-w-xl mx-auto my-16 p-6 text-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm font-bold text-slate-600 dark:text-slate-300">
+              {language === "en" ? "Only system administrators can open Member Management (QLTV)." : "Chỉ quản trị viên hệ thống mới mở được mục Quản Lý Thành Viên (QLTV)."}
+            </div>
+          )}
           {activeTab === "qltv" && isGlobalAdmin && (
             <AdminQltvView
               currentUser={currentUser}
