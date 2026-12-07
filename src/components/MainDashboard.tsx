@@ -408,7 +408,8 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
 
   // Top 3 Survival individual list (matching Bảng Vàng Danh Dự Liveboard logic exactly)
   const top3SurvivalAthletes = useMemo(() => {
-    const list = rankedSurvivalAthletes.filter(a => a.status !== "Bỏ thi");
+    // Bảng vàng chỉ xếp VĐV đã có điểm (chưa ai bắn thì để trống)
+    const list = rankedSurvivalAthletes.filter(a => a.status !== "Bỏ thi" && (Number(a.survivalScore) || 0) > 0);
     const matched: any[] = [];
 
     const gold = list[0];
@@ -470,7 +471,8 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
 
   // Top 3 All-round individual list
   const top3AllRoundAthletes = useMemo(() => {
-    const list = rankedAllRoundAthletes.filter(a => a.status !== "Bỏ thi");
+    // Bảng vàng chỉ xếp VĐV đã có điểm (chưa ai bắn thì để trống)
+    const list = rankedAllRoundAthletes.filter(a => a.status !== "Bỏ thi" && (Number(a.totalScore) || 0) > 0);
     const matched: any[] = [];
 
     const gold = list[0];
@@ -1461,7 +1463,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
   ]);
 
   const top3SurvivalTeams = useMemo(() => {
-    const list = [...teamLeaderboardSurvivalData];
+    const list = teamLeaderboardSurvivalData.filter((t: any) => (Number(t.totalScore) || 0) > 0);
     while (list.length < 3) {
       list.push({
         teamName: "Chưa Có Đội",
@@ -1473,7 +1475,7 @@ export const MainDashboard: React.FC<MainDashboardProps> = ({
   }, [teamLeaderboardSurvivalData]);
 
   const top3AllRoundTeams = useMemo(() => {
-    const list = [...teamLeaderboardAllRoundData];
+    const list = teamLeaderboardAllRoundData.filter((t: any) => (Number(t.totalScore) || 0) > 0);
     while (list.length < 3) {
       list.push({
         teamName: "Chưa Có Đội",
