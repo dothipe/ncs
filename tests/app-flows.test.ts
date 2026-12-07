@@ -370,6 +370,13 @@ await expectOk("mergeScoreLists: sửa lại điểm (đúng -> trượt) vẫn 
   if (m[0].scores.d1[0] !== false) throw new Error(JSON.stringify(m));
 });
 
+await expectOk("mergeScoreLists: VĐV máy khác vừa LƯU ĐIỂM (đã rời bảng) không bị ghi ngược lại", async () => {
+  const base = [{ id: "a", scores: { d1: [true] } }, { id: "b", scores: {} }];
+  const server: any[] = [];
+  const local = [{ id: "a", scores: { d1: [true, false] } }, { id: "b", scores: {} }, { id: "n", scores: {} }];
+  const ids = svc.mergeScoreLists(server, local, base).map((x: any) => x.id).join(",");
+  if (ids !== "n") throw new Error(ids);
+});
 // ========== CLB ==========
 await as("owner");
 let C = "";
