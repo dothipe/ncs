@@ -113,6 +113,7 @@ export interface TournamentData {
   activeMonitorSquad?: number;
   activeMonitorEnv?: "individual" | "team";
   isCopied?: boolean;
+  tournamentDesc?: string; // Diễn giải / Luật bắn của giải
   copiedFrom?: string;
   isDrawingExplicitlyClosed?: boolean;
   isRegistrationExplicitlyOpened?: boolean;
@@ -366,6 +367,7 @@ export async function createOnlineTournament(
     roundShootingOrders?: Record<string, string[]>;
     roundShootingOrderCriteria?: Record<string, string>;
     isCopied?: boolean;
+  tournamentDesc?: string; // Diễn giải / Luật bắn của giải
     copiedFrom?: string;
   }
 ): Promise<string> {

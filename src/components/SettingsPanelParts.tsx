@@ -630,6 +630,7 @@ export function SpNewTournamentModal(props: Record<string, any>) {
                         endDate: modalEndDate.trim() || modalStartDate.trim(),
                         competitionMode: modalTournamentType === "team" ? "team" : "individual",
                         tournamentType: modalTournamentType,
+                        tournamentDesc: modalTournamentDesc.trim(),
                         shotsCount: modalShotsCount,
                         teamShotsCount: modalTeamShotsCount,
                         directMaxShots: modalShotsCount === 1 ? modalDirectMaxShots : 10,
@@ -1977,7 +1978,7 @@ export function SpIndividualDistances(props: Record<string, any>) {
 
 /** Thẻ cấu hình chung của giải */
 export function SpGeneralConfigCard(props: Record<string, any>) {
-  const { activeHistoryId, avatarUrl, bannerUrl, currentTournamentDoc, directMaxPoints, directMaxShots, editLaneCapacity, editShotsCount, editTeamShotsCount, endDate, fileInputRef, handleExportCSV, handleExportJSON, handleResolveAndAddReferee, handleResolveAndAddSubAdmin, handleResolveAndSetHeadReferee, handleSaveMatchName, handleShotsCountChange, handleTeamShotsCountChange, importError, importSuccess, isResolvingHeadRef, isResolvingReferee, isResolvingSubAdmin, isTournamentLocked, laneCapacity, language, location, matchName, onAddAuditLog, onImportBackup, onUpdateReferees, onUpdateSubAdmins, referees, setAvatarUrl, setBannerUrl, setConfirmReset, setDirectMaxPoints, setDirectMaxShots, setEditLaneCapacity, setEditShotsCount, setEditTeamShotsCount, setEndDate, setHoveringQuickIsNational, setImportError, setImportSuccess, setIsConfirmLockModalOpen, setIsTournamentLocked, setLaneCapacityValue, setLocation, setLockPendingChanges, setSnapshotLaneCapacity, setSnapshotMatchName, setSnapshotShotsCount, setSnapshotTeamShotsCount, setSnapshotTournamentDesc, setStartDate, setTeamDirectMaxPoints, setTeamDirectMaxShots, setTempMatchName, setTournamentDesc, setTournamentType, shotsCount, snapshotLaneCapacity, snapshotMatchName, snapshotShotsCount, snapshotTeamShotsCount, snapshotTournamentDesc, startDate, subAdmins, teamDirectMaxPoints, teamDirectMaxShots, teamShotsCount, tempMatchName, tournamentDesc, tournamentId, tournamentType } = props;
+  const { activeHistoryId, avatarUrl, bannerUrl, currentTournamentDoc, directMaxPoints, directMaxShots, editLaneCapacity, editShotsCount, editTeamShotsCount, endDate, fileInputRef, handleExportCSV, handleExportJSON, handleResolveAndAddReferee, handleResolveAndAddSubAdmin, handleResolveAndSetHeadReferee, handleSaveMatchName, handleShotsCountChange, handleTeamShotsCountChange, importError, importSuccess, isResolvingHeadRef, isResolvingReferee, isResolvingSubAdmin, isTournamentLocked, laneCapacity, language, location, matchName, onAddAuditLog, onImportBackup, onUpdateReferees, onUpdateSubAdmins, referees, setAvatarUrl, setBannerUrl, setConfirmReset, setDirectMaxPoints, setDirectMaxShots, setEditLaneCapacity, setEditShotsCount, setEditTeamShotsCount, setEndDate, setHoveringQuickIsNational, setImportError, setImportSuccess, setIsConfirmLockModalOpen, setIsTournamentLocked, setLaneCapacityValue, setLocation, setLockPendingChanges, setSnapshotLaneCapacity, setSnapshotMatchName, setSnapshotShotsCount, setSnapshotTeamShotsCount, setSnapshotTournamentDesc, setStartDate, setTeamDirectMaxPoints, setTeamDirectMaxShots, setTempMatchName, setTournamentDesc, setTournamentType, shotsCount, snapshotLaneCapacity, snapshotMatchName, snapshotShotsCount, snapshotTeamShotsCount, snapshotTournamentDesc, startDate, subAdmins, teamDirectMaxPoints, teamDirectMaxShots, teamShotsCount, tempMatchName, tournamentDesc, tournamentId, tournamentType, onTournamentDescEdited } = props;
   return (
     <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 rounded-2xl shadow-sm flex flex-col gap-4">
         <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2 border-b pb-2 mb-1">
@@ -2207,6 +2208,7 @@ export function SpGeneralConfigCard(props: Record<string, any>) {
                 onChange={(e) => {
                   setTournamentDesc(e.target.value);
                   localStorage.setItem("slingshot_active_tournament_desc", e.target.value);
+                  onTournamentDescEdited?.(e.target.value);
                 }}
                 rows={3}
                 placeholder={language === "en" ? "Enter rules, formats, or notes..." : "Nhập luật bắn, thể thức, hoặc lưu ý..."}

@@ -1,4 +1,5 @@
 import { stripPrivateList } from "../lib/athletePrivacy";
+import { VersusStaffCard } from "./VersusStaffCard";
 import React, { useState, useEffect } from "react";
 import { 
   Settings, 
@@ -699,6 +700,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-750 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-500/20 font-bold dark:text-white"
                   />
                 </div>
+
+                {activeHistoryId && (
+                  <VersusStaffCard
+                    tournamentId={activeHistoryId}
+                    currentTournamentDoc={currentTournamentDoc}
+                    language={language}
+                    canEdit={userRole === "admin"}
+                  />
+                )}
 
                 <div>
                   <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1">

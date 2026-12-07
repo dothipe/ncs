@@ -8,6 +8,8 @@ interface UseTournamentDatabaseProps {
   currentUser: any;
   isGlobalAdmin: boolean;
   userRole: string;
+  /** false khi chưa biết chắc vai trò (đang tải đăng nhập / giải) */
+  isUserRoleResolved?: boolean;
   dbHasPendingWrites: boolean;
   setDbHasPendingWrites: (pending: boolean) => void;
   
@@ -74,6 +76,7 @@ export const useTournamentDatabase = ({
   currentUser,
   isGlobalAdmin,
   userRole,
+  isUserRoleResolved = true,
   dbHasPendingWrites,
   setDbHasPendingWrites,
 
@@ -441,6 +444,7 @@ export const useTournamentDatabase = ({
 
   // Action hook to automatically redirect unauthorized spectators
   useEffect(() => {
+    if (!isUserRoleResolved) return;
     if (userRole === "spectator") {
       if (activeTab === "scoring" || activeTab === "input_scores" || activeTab === "athletes" || activeTab === "settings" || activeTab === "history") {
         setActiveTab("dashboard");
@@ -450,5 +454,5 @@ export const useTournamentDatabase = ({
         setActiveTab("input_scores");
       }
     }
-  }, [userRole, activeTab]);
+  }, [isUserRoleResolved, userRole, activeTab]);
 };
