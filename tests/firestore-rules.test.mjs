@@ -55,6 +55,10 @@ await t("referee saves main scores", assertSucceeds(setDoc(doc(ref, "vsc_tournam
 await t("referee cannot shrink roster", assertFails(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [{ id: "a1" }] })));
 await t("referee cannot add other fields", assertFails(setDoc(doc(ref, "vsc_tournament_athletes", T), { list: [{ id: "a1" }, { id: "a2" }], x: 1 })));
 await t("random cannot save main scores", assertFails(setDoc(doc(rnd, "vsc_tournament_athletes", T), { list: [{ id: "a1" }, { id: "a2" }] })));
+await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), "vsc_tournament_master_athletes", "T-empty"), { list: [] }));
+await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), "tournaments", "T-empty"), { id: "T-empty", matchName: "Rỗng", creatorId: "owner" }));
+await t("first athlete registers into empty list", assertSucceeds(setDoc(doc(rnd, "vsc_tournament_master_athletes", "T-empty"), { list: [{ id: "a1", name: "A" }] })));
+await t("cannot add 2 at once into empty list", assertFails(setDoc(doc(u1, "vsc_tournament_master_athletes", "T-empty"), { list: [{ id: "a1", name: "A" }, { id: "b" }, { id: "c" }] })));
 await t("user registers 1 athlete (append)", assertSucceeds(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [{ id: "a1", name: "A" }, { id: "a2", name: "B" }] })));
 await t("user cannot wipe registrations", assertFails(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [] })));
 await t("user cannot replace registrations", assertFails(setDoc(doc(rnd, "vsc_tournament_master_athletes", T), { list: [{ id: "zz" }, { id: "a2", name: "B" }, { id: "a3" }] })));

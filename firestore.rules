@@ -249,7 +249,8 @@ service cloud.firestore {
                       isSignedIn() &&
                       changed().hasOnly(['list']) &&
                       incoming().list.size() == existing().list.size() + 1 &&
-                      incoming().list[0:existing().list.size()] == existing().list
+                      // list[0:0] báo lỗi trong rules nên danh sách rỗng xét riêng (VĐV đầu tiên đăng ký)
+                      (existing().list.size() == 0 || incoming().list[0:existing().list.size()] == existing().list)
                     );
       allow delete: if canManageTour(tournamentId);
     }
