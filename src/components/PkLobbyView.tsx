@@ -40,8 +40,10 @@ import { useLanguage } from "../context/LanguageContext";
 import { showToast } from "../utils/toast";
 import { PKChallenge, Athlete, SystemClub } from "../types";
 import { PkDashboardHome } from "./PkDashboardHome";
-import { AthleteProfileModal } from "./AthleteProfileModal";
-import { VscSystemClubsDirectory } from "./VscSystemClubsDirectory";
+import { lazyNamed, useOpenedOnce } from "../utils/lazyComponent";
+// Hộp thoại hồ sơ VĐV / CLB chỉ tải code khi được mở
+const AthleteProfileModal = lazyNamed<typeof import("./AthleteProfileModal").AthleteProfileModal>(() => import("./AthleteProfileModal"), "AthleteProfileModal", null);
+const VscSystemClubsDirectory = lazyNamed<typeof import("./VscSystemClubsDirectory").VscSystemClubsDirectory>(() => import("./VscSystemClubsDirectory"), "VscSystemClubsDirectory", null);
 import { ChatWidget } from "./ChatWidget";
 import { SmartGuideTrigger } from "./GuidesView";
 import { db } from "../firebase";
@@ -113,6 +115,7 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
   const [loading, setLoading] = useState(true);
 
   const [selectedProfileAthlete, setSelectedProfileAthlete] = useState<Athlete | null>(null);
+  const profileModalMounted = useOpenedOnce(selectedProfileAthlete !== null);
   const [onlineTournaments, setOnlineTournaments] = useState<any[]>([]);
 
   // Accept PK Challenge Flow state (PIN / Password input modal or Confirmation modal)
@@ -2626,6 +2629,7 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
       <PkSignConfirmModal activeArenaChallenge={activeArenaChallenge} challengerScoresInput={challengerScoresInput} handleUpdateScores={handleUpdateScores} isSignConfirmModalOpen={isSignConfirmModalOpen} language={language} opponentScoresInput={opponentScoresInput} setIsSignConfirmModalOpen={setIsSignConfirmModalOpen} />
 
       {/* Athlete System Profile Details Modal */}
+      {profileModalMounted && (
       <AthleteProfileModal
         isOpen={selectedProfileAthlete !== null}
         onClose={() => setSelectedProfileAthlete(null)}
@@ -2636,6 +2640,7 @@ export const PkLobbyView: React.FC<PkLobbyViewProps> = ({
         isGlobalAdmin={false}
         language={language}
       />
+      )}
 
       {/* Custom Accept Modal */}
       <PkAcceptChallengeModal acceptError={acceptError} acceptPinInput={acceptPinInput} actionLoading={actionLoading} activeAcceptChallenge={activeAcceptChallenge} handleImmediateJoinWithPin={handleImmediateJoinWithPin} handleRequestJoinWithoutPin={handleRequestJoinWithoutPin} language={language} loggedInAthlete={loggedInAthlete} setAcceptError={setAcceptError} setAcceptPinInput={setAcceptPinInput} setActiveAcceptChallenge={setActiveAcceptChallenge} />

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 
 /** Vòng xoay nhỏ hiển thị trong lúc tải phần giao diện được tách riêng */
 export const LazyFallback: React.FC = () => (
@@ -27,4 +27,16 @@ export function lazyNamed<T extends React.ComponentType<any>>(
   );
   Wrapped.displayName = `Lazy(${exportName})`;
   return Wrapped as unknown as T;
+}
+
+/**
+ * Chỉ gắn (và tải code) một hộp thoại khi nó được mở lần đầu; sau đó giữ nguyên như cũ.
+ * Giúp trang đầu không phải tải code của các hộp thoại chưa dùng tới.
+ */
+export function useOpenedOnce(open: boolean): boolean {
+  const [opened, setOpened] = useState(open);
+  useEffect(() => {
+    if (open) setOpened(true);
+  }, [open]);
+  return opened || open;
 }
