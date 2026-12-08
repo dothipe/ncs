@@ -92,7 +92,7 @@ import { useTournamentAutoSave } from "./hooks/useTournamentAutoSave";
 import { useScoringHandlers } from "./hooks/useScoringHandlers";
 import { useTournamentSessionActions } from "./hooks/useTournamentSessionActions";
 import { useTournamentDatabase } from "./hooks/useTournamentDatabase";
-import { lazyNamed } from "./utils/lazyComponent";
+import { lazyNamed, useOpenedOnce } from "./utils/lazyComponent";
 
 // Các màn hình lớn được tải theo nhu cầu để app mở nhanh hơn
 const ScoringWorkspace = lazyNamed<typeof import("./components/ScoringWorkspace").ScoringWorkspace>(() => import("./components/ScoringWorkspace"), "ScoringWorkspace");
@@ -790,6 +790,11 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isLiveBoardOpen, setIsLiveBoardOpen] = useState(false);
+  // Code của các hộp thoại lớn chỉ tải khi mở lần đầu
+  const exportMounted = useOpenedOnce(isExportModalOpen);
+  const liveBoardMounted = useOpenedOnce(isLiveBoardOpen);
+  const regModalMounted = useOpenedOnce(isRegModalOpen);
+  const globalProfileMounted = useOpenedOnce(!!globalAthleteProfile);
   const [isCreateSelectionModalOpen, setIsCreateSelectionModalOpen] = useState(false);
   const [pkAutoOpenCreate, setPkAutoOpenCreate] = useState(false);
 
@@ -2050,6 +2055,7 @@ export default function App() {
         </div>
       )}
 
+      {exportMounted && (
       <ExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
@@ -2070,7 +2076,9 @@ export default function App() {
         teamDistances={teamDistances}
         teamShotsCount={teamShotsCount}
       />
+      )}
 
+      {liveBoardMounted && (
       <LiveBoard
         isOpen={isLiveBoardOpen}
         onClose={() => setIsLiveBoardOpen(false)}
@@ -2091,6 +2099,7 @@ export default function App() {
         laneCapacity={laneCapacity}
         currentTournamentDoc={currentTournamentDoc}
       />
+      )}
 
       
       {/* Tournament Modals */}
@@ -2279,6 +2288,7 @@ export default function App() {
 
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
 
+      {regModalMounted && (
       <VscProfileRegistrationModal
         isOpen={isRegModalOpen}
         onClose={() => setIsRegModalOpen(false)}
@@ -2286,7 +2296,9 @@ export default function App() {
         vscSystemAthletes={vscSystemAthletes}
         language={language}
       />
+      )}
 
+      {globalProfileMounted && (
       <AthleteProfileModal
         athlete={globalAthleteProfile}
         isOpen={!!globalAthleteProfile}
@@ -2297,6 +2309,7 @@ export default function App() {
         isGlobalAdmin={isGlobalAdmin}
         language={language}
       />
+      )}
 
       {globalSelectedClub && (
         <VscSystemClubsDirectory

@@ -1,0 +1,51 @@
+name: Cập nhật luật bảo mật Firestore
+
+# Tự đẩy firestore.rules lên Firebase khi file luật thay đổi trên main (sau khi test luật đạt).
+# Cần secret FIREBASE_SERVICE_ACCOUNT (nội dung file JSON của tài khoản dịch vụ).
+on:
+  push:
+    branches: [main]
+    paths: [firestore.rules, firebase.deploy.json]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Cài thư viện
+        run: npm ci --legacy-peer-deps
+      - name: Test luật bảo mật trước khi đẩy
+        run: npm run test:rules
+      - name: Kiểm tra đã có tài khoản dịch vụ chưa
+        id: sa
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::Chưa có secret FIREBASE_SERVICE_ACCOUNT nên chưa tự đẩy luật. Hãy đẩy tay trên Firebase Console."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Đăng nhập Google Cloud
+        if: steps.sa.outputs.ok == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Đẩy luật lên Firestore
+        if: steps.sa.outputs.ok == 'true'
+        run: npx firebase deploy --only firestore:rules --config firebase.deploy.json --project ncs-vscs-asia --non-interactive
