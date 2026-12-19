@@ -654,7 +654,6 @@ function dungSheetNoiDung_(e) {
   });
   sh.getRange(2, 1, 2, nC).setValues([h2, h3]);
   tieuDe_(sh.getRange(3, 1, 1, nC));
-  sh.getRange(2, 1, 1, SO_COT_CO_DINH).merge();
   e.rounds.forEach(function (v, r) {
     var c = cotVong_(e, r) + 1;
     tieuDe_(sh.getRange(2, c, 1, bc.rong).merge()).setBackground(r % 2 ? '#2F5597' : MAU_DAU);
@@ -696,6 +695,7 @@ function dungSheetNoiDung_(e) {
   sh.setFrozenColumns(3);
   sh.setColumnWidth(1, 55); sh.setColumnWidth(2, 190); sh.setColumnWidth(3, 170);
   for (var c = 4; c <= nC; c++) sh.setColumnWidth(c, 72);
+  sh.setColumnWidth(6, 115);
   tinhNoiDungSheet_(e.name, true);
 
   var msg = e.name + ': ' + dong.length + (e.team ? ' team' : ' VĐV');
@@ -881,7 +881,7 @@ function veInDanhSach_() {
     s.getRange(6, 1, data.length, 8).setValues(data).setBorder(true, true, true, true, true, true);
     s.getRange(6, 1, data.length, 4).setHorizontalAlignment('center');
   }
-  [45, 50, 50, 60, 220, 200, 70, 110].forEach(function (w, i) { s.setColumnWidth(i + 1, w); });
+  [45, 130, 50, 60, 220, 200, 70, 110].forEach(function (w, i) { s.setColumnWidth(i + 1, w); });
 }
 
 function veXepHang_() {
