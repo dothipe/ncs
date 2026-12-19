@@ -21,23 +21,23 @@ Cài một lần, mất khoảng 5 phút. Cần 2 file: **Code.gs** (phần mề
 
 ## 3. Chạy thử với dữ liệu VSC 2025
 
-Bấm **🎯 Tổ chức giải → Nạp dữ liệu chạy thử VSC 2025**. Đợi khoảng 1 phút. Sau đó:
+Bấm **🎯 Tổ chức giải → Nạp dữ liệu chạy thử (Bia đổ VSC 2025)**. Đợi khoảng 1 phút. Sau đó:
 
-- Mở sheet **BIA ĐỔ**, sửa thử một điểm. Cột ĐIỂM XÉT, KẾT QUẢ và HẠNG tự đổi sau 1–2 giây.
+- Mở sheet **NHẬP ĐIỂM**, chọn nội dung và vòng ở ô vàng: chỉ hiện người được thi vòng đó, đã xếp thứ tự bắn và chia loạt/lane (Ctrl+P để in).
+- Sửa thử một điểm: cột ĐIỂM XÉT, KẾT QUẢ tự đổi sau 1–2 giây.
 - Thử xóa số SOLO của SBD 9 ở vòng VÒNG II 15M: cả nhóm 190 điểm chuyển sang **CẦN SOLO**.
-- Mở **IN DANH SÁCH**, chọn nội dung và vòng số ở ô vàng: danh sách loạt/lane hiện ra, bấm Ctrl+P để in.
 - Mở **BẢNG XẾP HẠNG**, chọn nội dung để xem hạng và giải.
 
 ## 4. Dùng cho giải thật
 
-Tạo một file Google Sheet mới cho mỗi giải, dán lại **Code.gs** (không cần DuLieuMau), rồi làm theo menu:
+Mỗi file dùng cho **một thể loại** (Bia đổ, Bia giấy hoặc Bia mục tiêu), gồm Cá nhân và Đồng đội. Giải có nhiều thể loại thì làm xong một file rồi **Tệp → Tạo bản sao** cho thể loại khác (mã đi kèm theo bản sao). File đầu tiên: tạo Google Sheet mới, dán **Code.gs** (không cần DuLieuMau), rồi làm theo menu:
 
 1. **1. Tạo cấu trúc file**: tạo các sheet HƯỚNG DẪN, CÀI ĐẶT, ĐĂNG KÝ...
-2. Sửa sheet **CÀI ĐẶT**: tên giải, các nội dung, các vòng (cộng dồn từ vòng nào, số người đi tiếp, bằng điểm thì SOLO hay LẤY HẾT), các mức giải.
-3. **2. Cập nhật cột nội dung ở sheet đăng ký**, rồi nhập danh sách VĐV vào **ĐĂNG KÝ** (và **ĐĂNG KÝ TEAM** nếu có đồng đội).
+2. Sửa sheet **CÀI ĐẶT**: tên giải, thể loại, các mức giải, các vòng (cộng dồn từ vòng nào, số người đi tiếp, bằng điểm thì SOLO hay LẤY HẾT, **xếp thứ tự bắn**: vòng 1 luôn theo SBD, vòng sau mặc định điểm thấp bắn trước).
+3. Nhập danh sách VĐV vào **ĐĂNG KÝ** (và **ĐĂNG KÝ TEAM** nếu có đồng đội).
 4. **3. Bốc thăm SBD**: máy chia số và tách người cùng team ra xa nhau. Người đã tự ghi số được giữ nguyên.
 5. **5. Tạo / cập nhật sheet nội dung**: mỗi nội dung một sheet, xếp theo SBD.
-6. Trọng tài Điểm gõ điểm từ tờ A5 (đã nhân hệ số) vào cột **ĐIỂM** của từng vòng. Máy tự tính ngay.
+6. Trọng tài Điểm mở sheet **NHẬP ĐIỂM**, gõ điểm từ tờ A5 (đã nhân hệ số). Máy tự tính ngay; nhập đủ cả vòng thì tự chuyển sang vòng sau với thứ tự bắn mới.
 
 Có VĐV đăng ký muộn thì thêm vào ĐĂNG KÝ, bấm lại menu 3 rồi menu 5. Điểm đã nhập được giữ nguyên.
 
