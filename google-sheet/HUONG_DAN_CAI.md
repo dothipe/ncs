@@ -32,7 +32,7 @@ Bấm **🎯 Tổ chức giải → Nạp dữ liệu chạy thử (Bia đổ VS
 
 Mỗi file dùng cho **một thể loại** (Bia đổ, Bia giấy hoặc Bia mục tiêu), gồm Cá nhân và Đồng đội. Giải có nhiều thể loại thì làm xong một file rồi **Tệp → Tạo bản sao** cho thể loại khác (mã đi kèm theo bản sao). File đầu tiên: tạo Google Sheet mới, dán **Code.gs** (không cần DuLieuMau), rồi làm theo menu:
 
-1. **1. Tạo cấu trúc file**: tạo các sheet HƯỚNG DẪN, CÀI ĐẶT, ĐĂNG KÝ...
+1. **1. Tạo giải mới (xóa sạch dữ liệu cũ)**: tạo các sheet HƯỚNG DẪN, CÀI ĐẶT, ĐĂNG KÝ...
 2. Sửa sheet **CÀI ĐẶT**: tên giải, thể loại, các mức giải, các vòng (cộng dồn từ vòng nào, số người đi tiếp, bằng điểm thì SOLO hay LẤY HẾT, **xếp thứ tự bắn**: vòng 1 luôn theo SBD, vòng sau mặc định điểm thấp bắn trước).
 3. Nhập danh sách VĐV vào **ĐĂNG KÝ** (và **ĐĂNG KÝ TEAM** nếu có đồng đội).
 4. **3. Bốc thăm SBD**: máy chia số và tách người cùng team ra xa nhau. Người đã tự ghi số được giữ nguyên.

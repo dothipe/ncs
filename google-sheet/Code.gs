@@ -268,7 +268,7 @@ var MOC_ND = 'NỘI DUNG THI ĐẤU', MOC_VONG = 'CÁC VÒNG THI';
 // ------------------------------------------------------------------ MENU
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('🎯 Tổ chức giải')
-    .addItem('1. Tạo cấu trúc file (lần đầu)', 'taoCauTruc')
+    .addItem('1. Tạo giải mới (xóa sạch dữ liệu cũ)', 'taoCauTruc')
     .addSeparator()
     .addItem('2. Cập nhật cột nội dung ở sheet đăng ký', 'capNhatCotDangKy')
     .addItem('3. Bốc thăm SBD (người chưa có số)', 'bocThamSBD')
@@ -312,8 +312,11 @@ function maSo_(v) {
 function taoCauTruc() {
   var ss = ss_();
   var coSan = SHEET_HE_THONG.filter(function (t) { return ss.getSheetByName(t); });
-  if (coSan.length && !hoi_('File đã có các sheet: ' + coSan.join(', ') +
-      '.\nTạo lại sẽ XÓA nội dung các sheet này. Tiếp tục?')) return;
+  if (coSan.length && !hoi_('Tạo giải mới sẽ XÓA SẠCH đăng ký, điểm và cài đặt đang có trong file này.\n' +
+      'Muốn giữ giải cũ thì bấm Không, rồi Tệp > Tạo bản sao trước. Tiếp tục?')) return;
+  ss.getSheets().forEach(function (sh) { // xóa sheet nội dung của giải cũ
+    if (SHEET_HE_THONG.indexOf(sh.getName()) < 0 && docBoCuc_(sh.getName()) && ss.getSheets().length > 1) ss.deleteSheet(sh);
+  });
   taoCauTruc_({
     tenGiai: 'GIẢI NÁ CAO SU ...',
     theLoai: 'BIA ĐỔ',
@@ -329,6 +332,9 @@ function taoCauTruc() {
     ]
   });
   capNhatCotDangKy();
+  docCaiDat_().forEach(function (e) { dungSheetNoiDung_(e); });
+  capNhatChonNoiDung_();
+  sapXepSheet_();
   ss.setActiveSheet(ss.getSheetByName(SH_CD));
   thongBao_('Đã tạo xong. Sửa sheet CÀI ĐẶT cho đúng luật giải, rồi nhập ĐĂNG KÝ.');
 }
