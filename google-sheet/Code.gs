@@ -1179,6 +1179,7 @@ function napDuLieuMau_() {
  * Thực thi với tư cách: Tôi; Người có quyền truy cập: Bất kỳ ai.
  */
 function doGet() {
+  ghiNhoLinkBangDiem_();
   return HtmlService.createHtmlOutput(TRANG_BANG_DIEM)
     .setTitle('Bảng điểm trực tiếp')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -1210,9 +1211,31 @@ function xoaBoNho_() {
   } catch (err) { /* không sao */ }
 }
 
+/**
+ * Ghi nhớ link bảng điểm của CHÍNH file này (ghi chú ở ô A1 sheet CÀI ĐẶT: mã script|link).
+ * File tạo bản sao có mã script khác nên không dùng nhầm link của file gốc.
+ */
+function ghiNhoLinkBangDiem_() {
+  try {
+    var url = ScriptApp.getService().getUrl() || '';
+    var cd = ss_().getSheetByName(SH_CD);
+    if (!url || !cd) return;
+    var ghi = ScriptApp.getScriptId() + '|' + url;
+    var o = cd.getRange(1, 1);
+    if (o.getNote() !== ghi) o.setNote(ghi);
+  } catch (err) { /* không sao */ }
+}
+
+function linkBangDiem_() {
+  try {
+    var cd = ss_().getSheetByName(SH_CD);
+    var p = String(cd ? cd.getRange(1, 1).getNote() : '').split('|');
+    return p.length === 2 && p[0] === ScriptApp.getScriptId() ? p[1] : '';
+  } catch (err) { return ''; }
+}
+
 function hienLinkBangDiem() {
-  var url = '';
-  try { url = ScriptApp.getService().getUrl() || ''; } catch (err) { url = ''; }
+  var url = linkBangDiem_();
   var html = url
     ? '<p>Link bảng điểm trực tiếp (gửi cho khán giả, chiếu lên màn hình):</p><p><a href="' + url + '" target="_blank">' + url + '</a></p>' +
       '<p style="color:#666">Trang tự cập nhật mỗi 20 giây. Khán giả chỉ xem được, không sửa được gì.</p>'
@@ -1221,7 +1244,9 @@ function hienLinkBangDiem() {
       '<li>Bấm nút xanh <b>Triển khai</b> &gt; <b>Tùy chọn triển khai mới</b>.</li>' +
       '<li>Bấm bánh răng, chọn <b>Ứng dụng web</b>.</li>' +
       '<li>Thực thi với tư cách: <b>Tôi</b>. Người có quyền truy cập: <b>Bất kỳ ai</b>.</li>' +
-      '<li>Bấm Triển khai, cấp quyền, rồi quay lại bấm menu này để lấy link.</li></ol>';
+      '<li>Bấm Triển khai. Bấm vào link Ứng dụng web hiện ra để mở bảng điểm một lần.</li>' +
+      '<li>Quay lại bấm menu này: link sẽ hiện ở đây để gửi khán giả.</li></ol>' +
+      '<p style="color:#666">File tạo bản sao từ file khác cũng phải làm lại các bước này một lần.</p>';
   SpreadsheetApp.getUi().showModalDialog(
     HtmlService.createHtmlOutput('<div style="font-family:Arial;font-size:14px">' + html + '</div>').setWidth(520).setHeight(300),
     'Bảng điểm trực tiếp');
