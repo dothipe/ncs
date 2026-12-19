@@ -581,8 +581,8 @@ function capNhatSheetNoiDung() {
   khoa_(function () {
     ds.forEach(function (e) { bao.push(dungSheetNoiDung_(e)); });
   });
-  sapXepSheet_();
   capNhatChonNoiDung_();
+  sapXepSheet_();
   baoLoi_(bao.join('\n'));
 }
 
@@ -1131,8 +1131,8 @@ function napDuLieuMau_() {
     sh.getRange(DONG_DAU_ND, 1, n, nC).setValues(gt);
     tinhNoiDungSheet_(e.name, true);
   });
-  sapXepSheet_();
   capNhatChonNoiDung_();
+  sapXepSheet_();
 }
 
 /**
