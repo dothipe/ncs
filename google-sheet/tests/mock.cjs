@@ -25,7 +25,7 @@ class Range{
   setValue(v){this.sh.set(this.r,this.c,v);return this.p}
   clearContent(){for(let i=0;i<this.nr;i++)for(let j=0;j<this.nc;j++)if(this.sh.d[this.r+i])this.sh.d[this.r+i][this.c+j]='';return this.p}
   clear(){return this.clearContent()}
-  getSheet(){return this.sh} breakApart(){return this.p} getRow(){return this.r} getColumn(){return this.c} getNumRows(){return this.nr}
+  getSheet(){return this.sh} breakApart(){return this.p} getRow(){return this.r} getColumn(){return this.c} getNumRows(){return this.nr} getNumColumns(){return this.nc}
 }
 class SS{
   constructor(){this.sheets=[new Sheet(this,'Trang tính1')];}

@@ -253,7 +253,10 @@ var SH_DK = 'ĐĂNG KÝ';
 var SH_TK = 'ĐĂNG KÝ TEAM';
 var SH_IN = 'IN DANH SÁCH';
 var SH_XH = 'BẢNG XẾP HẠNG';
-var SHEET_HE_THONG = [SH_HD, SH_CD, SH_DK, SH_TK, SH_IN, SH_XH];
+var SH_NHAP = 'NHẬP ĐIỂM';
+var SHEET_HE_THONG = [SH_HD, SH_CD, SH_DK, SH_TK, SH_NHAP, SH_IN, SH_XH];
+var DONG_DAU_NHAP = 6;   // dòng dữ liệu đầu tiên của sheet NHẬP ĐIỂM
+var COT_NHAP = 8;        // cột đầu tiên ô nhập điểm ở sheet NHẬP ĐIỂM
 
 var MAU_DAU = '#1F3864', MAU_PHU = '#D9E1F2', MAU_NHAP = '#FFF2CC', MAU_CAI = '#E2EFDA', MAU_XAM = '#EFEFEF';
 var DONG_DAU_ND = 4;     // dòng dữ liệu đầu tiên của sheet nội dung
@@ -389,7 +392,7 @@ function taoCauTruc_(mau) {
   tk.setFrozenRows(3);
   tk.setColumnWidth(2, 260);
 
-  [SH_IN, SH_XH].forEach(function (t) { layHoacTaoSheet_(t).clear(); });
+  [SH_NHAP, SH_IN, SH_XH].forEach(function (t) { layHoacTaoSheet_(t).clear(); });
   // bỏ sheet trống mặc định của file mới
   ss.getSheets().forEach(function (sh) {
     if (/^(Sheet|Trang tính)\s*\d+$/.test(sh.getName()) && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
@@ -399,7 +402,7 @@ function taoCauTruc_(mau) {
 
 function sapXepSheet_() {
   var ss = ss_();
-  var thuTu = [SH_HD, SH_CD, SH_DK, SH_TK].concat(docCaiDat_().map(function (e) { return e.name; }), [SH_IN, SH_XH]);
+  var thuTu = [SH_HD, SH_CD, SH_DK, SH_TK].concat([SH_NHAP], docCaiDat_().map(function (e) { return e.name; }), [SH_IN, SH_XH]);
   var vt = 1;
   thuTu.forEach(function (t) {
     var sh = ss.getSheetByName(t);
@@ -813,6 +816,11 @@ function onEdit(ev) {
   if (!ev || !ev.range) return;
   var sh = ev.range.getSheet(), ten = sh.getName();
   var r = ev.range.getRow(), c = ev.range.getColumn();
+  if (ten === SH_NHAP) {
+    if (c === 2 && r <= 3) { veNhapDiem_(); return; }
+    if (r + ev.range.getNumRows() - 1 >= DONG_DAU_NHAP) khoa_(function () { ghiTuNhapDiem_(ev.range); });
+    return;
+  }
   if (ten === SH_IN) { if (c === 2 && r <= 3) veInDanhSach_(); return; }
   if (ten === SH_XH) { if (c === 2 && r <= 2) veXepHang_(); return; }
   if (ten === SH_CD) { // đổi luật (số đi tiếp, solo...) thì tính lại ngay
@@ -823,10 +831,16 @@ function onEdit(ev) {
   if (!docBoCuc_(ten) || r + ev.range.getNumRows() - 1 < DONG_DAU_ND) return;
   khoa_(function () {
     tinhNoiDungSheet_(ten, true);
-    var chonIn = ss_().getSheetByName(SH_IN), chonXH = ss_().getSheetByName(SH_XH);
-    if (chonIn && chuanTen_(chonIn.getRange(2, 2).getValue()) === ten) veInDanhSach_();
-    if (chonXH && chuanTen_(chonXH.getRange(2, 2).getValue()) === ten) veXepHang_();
+    veLaiCacBang_(ten);
   });
+}
+
+/** Vẽ lại các sheet xem (nhập điểm, in danh sách, xếp hạng) đang chọn nội dung này. */
+function veLaiCacBang_(ten) {
+  var chon = function (t) { var s = ss_().getSheetByName(t); return s && chuanTen_(s.getRange(2, 2).getValue()) === ten; };
+  if (chon(SH_NHAP)) veNhapDiem_();
+  if (chon(SH_IN)) veInDanhSach_();
+  if (chon(SH_XH)) veXepHang_();
 }
 
 // ------------------------------------------------------------------ IN DANH SÁCH / BẢNG XẾP HẠNG
@@ -834,20 +848,155 @@ function capNhatChonNoiDung_() {
   var ten = docCaiDat_().map(function (e) { return e.name; });
   if (!ten.length) return;
   var rule = SpreadsheetApp.newDataValidation().requireValueInList(ten, true).build();
-  var sIn = layHoacTaoSheet_(SH_IN), sXH = layHoacTaoSheet_(SH_XH);
-  [sIn, sXH].forEach(function (s) {
+  var sIn = layHoacTaoSheet_(SH_IN), sXH = layHoacTaoSheet_(SH_XH), sNhap = layHoacTaoSheet_(SH_NHAP);
+  [sNhap, sIn, sXH].forEach(function (s) {
     s.getRange(2, 1).setValue('Nội dung:').setFontWeight('bold');
     var o = s.getRange(2, 2);
     o.setDataValidation(rule).setBackground(MAU_NHAP).setFontWeight('bold');
     if (ten.indexOf(chuanTen_(o.getValue())) < 0) o.setValue(ten[0]);
   });
-  sIn.getRange(3, 1).setValue('Vòng số:').setFontWeight('bold');
-  var v = sIn.getRange(3, 2);
-  v.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['1', '2', '3', '4', '5', '6', '7', '8'], true).build())
-    .setBackground(MAU_NHAP).setFontWeight('bold');
-  if (soHoa_(v.getValue()) === null) v.setValue(1);
+  [sNhap, sIn].forEach(function (s) {
+    s.getRange(3, 1).setValue('Vòng số:').setFontWeight('bold');
+    var v = s.getRange(3, 2);
+    v.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['1', '2', '3', '4', '5', '6', '7', '8'], true).build())
+      .setBackground(MAU_NHAP).setFontWeight('bold');
+    if (soHoa_(v.getValue()) === null) v.setValue(1);
+  });
+  veNhapDiem_();
   veInDanhSach_();
   veXepHang_();
+}
+
+/**
+ * Thứ tự bắn của vòng r (danh sách chỉ số dòng): vòng 1 theo SBD; vòng sau chỉ người ĐI TIẾP,
+ * xếp theo điểm xét vòng trước từ THẤP đến CAO (ít điểm bắn trước, nhiều điểm bắn cuối).
+ */
+function thuTuBan_(t, r) {
+  var ds = [];
+  t.dong.forEach(function (d, j) {
+    if (d.bo) return;
+    if (r > 0 && t.ket.dong[j].vong[r - 1].kq !== KQ_DI_TIEP) return;
+    ds.push(j);
+  });
+  if (r > 0) {
+    var k = function (j) {
+      var o = t.ket.dong[j].vong[r - 1], sc = t.dong[j].sc[r - 1] || {};
+      return [o.xet === null ? -1e15 : o.xet, nz_(soHoa_(sc.solo)), nz_(soHoa_(sc.solo2))];
+    };
+    ds.sort(function (a, b) {
+      var x = k(a), y = k(b);
+      for (var q = 0; q < x.length; q++) if (x[q] !== y[q]) return x[q] - y[q];
+      return (soHoa_(t.dong[a].id) || 0) - (soHoa_(t.dong[b].id) || 0);
+    });
+  }
+  return ds;
+}
+
+// ------------------------------------------------------------------ SHEET NHẬP ĐIỂM (theo từng vòng)
+function veNhapDiem_() {
+  var s = ss_().getSheetByName(SH_NHAP);
+  if (!s) return;
+  var ten = chuanTen_(s.getRange(2, 2).getValue());
+  var r = (soHoa_(s.getRange(3, 2).getValue()) || 1) - 1;
+  var t = tinhNoiDungSheet_(ten, false);
+  var nC = Math.max(s.getLastColumn(), 16);
+  if (s.getLastRow() >= 5) {
+    var cu = s.getRange(5, 1, s.getLastRow() - 4, nC);
+    cu.clear();
+    cu.clearDataValidations();
+  }
+  s.getRange(1, 1).setValue('NHẬP ĐIỂM THEO VÒNG').setFontSize(14).setFontWeight('bold').setFontColor(MAU_DAU);
+  if (!t) { s.getRange(2, 4).setValue('Chưa có sheet nội dung này (chạy menu 5).'); return; }
+  var e = t.e;
+  if (r >= e.rounds.length) { r = e.rounds.length - 1; s.getRange(3, 2).setValue(r + 1); }
+  var bc = boCuc_(e);
+  var ds = thuTuBan_(t, r);
+  var tt = t.ket.vong[r];
+  var chuaChot = r > 0 ? t.ket.vong[r - 1].canSolo + t.ket.vong[r - 1].chuaNhap : 0;
+  var dong2 = e.rounds[r].name + ': ' + tt.tomTat;
+  var dong3 = r === 0 ? 'Xếp theo SBD.' : 'Xếp theo điểm xét vòng trước, ÍT điểm bắn trước, NHIỀU điểm bắn cuối.';
+  if (chuaChot) dong3 = '⚠ Vòng trước còn ' + chuaChot + ' người chưa nhập điểm hoặc cần solo: danh sách CHƯA CHỐT.';
+  s.getRange(2, 4).setValue(dong2).setFontWeight('bold').setFontColor('#000000');
+  s.getRange(3, 4).setValue(dong3).setFontColor(chuaChot ? '#C00000' : '#555555').setFontWeight(chuaChot ? 'bold' : 'normal');
+  var hdr = ['STT', 'LOẠT', 'LANE', e.team ? 'SỐ TT' : 'SBD', e.team ? 'TÊN TEAM' : 'HỌ VÀ TÊN', e.team ? 'THÀNH VIÊN' : 'TEAM / CLB',
+    r === 0 ? '' : 'ĐIỂM XÉT VÒNG TRƯỚC'].concat(bc.nhap, bc.tinh);
+  tieuDe_(s.getRange(5, 1, 1, hdr.length).setValues([hdr]));
+  if (ds.length) {
+    var data = ds.map(function (j, k) {
+      var d = t.dong[j], kq = t.ket.dong[j].vong[r], sc = d.sc[r];
+      var row = [k + 1, Math.floor(k / e.lanes) + 1, k % e.lanes + 1, soHoa_(d.id) !== null ? soHoa_(d.id) : d.id, d.ten, d.team,
+        r === 0 ? '' : t.ket.dong[j].vong[r - 1].xet];
+      row = row.concat(sc.parts.map(function (x) { return x === null || x === undefined ? '' : x; }),
+        [sc.solo === undefined ? '' : sc.solo, sc.solo2 === undefined ? '' : sc.solo2]);
+      if (e.parts > 1) row.push(kq.diem === null ? '' : kq.diem);
+      row.push(kq.xet === null ? '' : kq.xet, kq.kq === KQ_CHUA_NHAP ? '' : kq.kq);
+      return row;
+    });
+    var n = data.length;
+    s.getRange(DONG_DAU_NHAP, 1, n, hdr.length).setValues(data).setBorder(true, true, true, true, true, true)
+      .setHorizontalAlignment('center').setBackground(null);
+    s.getRange(DONG_DAU_NHAP, 5, n, 2).setHorizontalAlignment('left');
+    s.getRange(DONG_DAU_NHAP, 4, n, 1).setFontWeight('bold');
+    s.getRange(DONG_DAU_NHAP, COT_NHAP, n, bc.nhap.length).setBackground(MAU_NHAP)
+      .setDataValidation(SpreadsheetApp.newDataValidation().requireNumberBetween(-1000, 100000).setAllowInvalid(false)
+        .setHelpText('Nhập số điểm (đã nhân hệ số).').build());
+    s.getRange(DONG_DAU_NHAP, COT_NHAP + bc.nhap.length, n, bc.tinh.length).setBackground(MAU_XAM);
+    // tách loạt bằng màu nền xen kẽ ở cột LOẠT/LANE
+    var mau = data.map(function (row) { return [row[1] % 2 ? '#DDEBF7' : '#FFFFFF', row[1] % 2 ? '#DDEBF7' : '#FFFFFF']; });
+    s.getRange(DONG_DAU_NHAP, 2, n, 2).setBackgrounds(mau);
+    var kqR = s.getRange(DONG_DAU_NHAP, hdr.length, n, 1);
+    var rules = [[KQ_DI_TIEP, '#C6EFCE', '#006100'], [KQ_LOAI, '#FFC7CE', '#9C0006'], [KQ_CAN_SOLO, '#FFEB9C', '#9C5700'],
+      [KQ_SOLO_LAI, '#FFEB9C', '#9C5700']].map(function (m) {
+      return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(m[0]).setBackground(m[1]).setFontColor(m[2])
+        .setBold(true).setRanges([kqR]).build();
+    });
+    s.setConditionalFormatRules(rules);
+  }
+  s.setFrozenRows(5);
+  [45, 130, 50, 60, 200, 190, 90].forEach(function (w, i) { s.setColumnWidth(i + 1, w); });
+  for (var c = COT_NHAP; c <= hdr.length; c++) s.setColumnWidth(c, 80);
+}
+
+/** Trọng tài gõ ở sheet NHẬP ĐIỂM: ghi về sheet nội dung theo SBD, tính lại, vòng đủ điểm thì chuyển vòng sau. */
+function ghiTuNhapDiem_(range) {
+  var s = range.getSheet();
+  var ten = chuanTen_(s.getRange(2, 2).getValue());
+  var r = (soHoa_(s.getRange(3, 2).getValue()) || 1) - 1;
+  var e = docCaiDat_().filter(function (x) { return x.name === ten; })[0];
+  var sh = ss_().getSheetByName(ten);
+  if (!e || !sh || !docBoCuc_(ten)) return;
+  var bc = boCuc_(e);
+  var c0 = range.getColumn(), r0 = Math.max(range.getRow(), DONG_DAU_NHAP);
+  var r1 = range.getRow() + range.getNumRows() - 1;
+  var nNhap = bc.nhap.length;
+  var cA = Math.max(c0, COT_NHAP), cB = Math.min(c0 + range.getNumColumns() - 1, COT_NHAP + nNhap - 1);
+  if (cA > cB || r0 > r1) { veNhapDiem_(); return; }
+  var gt = s.getRange(r0, 1, r1 - r0 + 1, COT_NHAP + nNhap - 1).getValues();
+  var nMain = sh.getLastRow() - DONG_DAU_ND + 1;
+  if (nMain < 1) return;
+  var ids = sh.getRange(DONG_DAU_ND, 1, nMain, 1).getValues().map(function (x) { return maSo_(x[0]); });
+  var cotMain = cotVong_(e, r) + 1;
+  gt.forEach(function (row) {
+    var id = maSo_(row[3]);
+    var i = ids.indexOf(id);
+    if (id === '' || i < 0) return;
+    var vals = [];
+    for (var c = cA; c <= cB; c++) vals.push(row[c - 1]);
+    sh.getRange(DONG_DAU_ND + i, cotMain + (cA - COT_NHAP), 1, vals.length).setValues([vals]);
+  });
+  var t = tinhNoiDungSheet_(ten, true);
+  if (t) {
+    var v = t.ket.vong[r];
+    if (v.thi && !v.chuaNhap && !v.canSolo) {
+      if (r < e.rounds.length - 1) {
+        s.getRange(3, 2).setValue(r + 2);
+        thongBao_(e.rounds[r].name + ' đã đủ điểm. Chuyển sang ' + e.rounds[r + 1].name + ': ít điểm bắn trước, nhiều điểm bắn cuối.', 'Xong vòng');
+      } else {
+        thongBao_('Đã nhập xong vòng cuối. Xem kết quả ở sheet BẢNG XẾP HẠNG.', 'Xong nội dung');
+      }
+    }
+  }
+  veLaiCacBang_(ten);
 }
 
 function veInDanhSach_() {
@@ -861,12 +1010,7 @@ function veInDanhSach_() {
   if (!t) { s.getRange(2, 4).setValue('Chưa có sheet nội dung này (chạy menu 5).'); return; }
   var e = t.e;
   if (r >= e.rounds.length) r = e.rounds.length - 1;
-  var ds = [];
-  t.dong.forEach(function (d, j) {
-    if (d.bo) return;
-    if (r > 0 && t.ket.dong[j].vong[r - 1].kq !== KQ_DI_TIEP) return;
-    ds.push(d);
-  });
+  var ds = thuTuBan_(t, r).map(function (j) { return t.dong[j]; });
   var chuaChot = r > 0 ? t.ket.vong[r - 1].canSolo + t.ket.vong[r - 1].chuaNhap : 0;
   var ghiChu = 'Vòng: ' + e.rounds[r].name + ' · ' + ds.length + (e.team ? ' team' : ' VĐV') + ' · ' + e.lanes + ' lane/loạt';
   if (chuaChot) ghiChu += '   ⚠ Vòng trước còn ' + chuaChot + ' người chưa nhập điểm hoặc cần solo: danh sách CHƯA CHỐT.';
@@ -930,7 +1074,8 @@ var HUONG_DAN = [
   '3. ĐĂNG KÝ: nhập họ tên, team, ghi lệ phí hoặc x vào cột nội dung VĐV thi. VĐV tự bốc số thì ghi vào cột SBD.',
   '4. Bấm menu "3. Bốc thăm SBD": máy chia số cho người chưa có SBD và tách người cùng team ra xa nhau. Số đã có giữ nguyên. Người đăng ký muộn bấm lại là nhận số tiếp theo.',
   '5. Bấm menu "5. Tạo / cập nhật sheet nội dung": mỗi nội dung có một sheet, xếp theo SBD. Đăng ký thêm người hay đổi số vòng thì bấm lại, điểm đã nhập được giữ nguyên.',
-  '6. NHẬP ĐIỂM: trọng tài Điểm cầm tờ A5, gõ điểm (đã nhân hệ số) vào cột ĐIỂM của vòng, đúng dòng SBD. Gõ xong là máy tự tính cột ĐIỂM XÉT và KẾT QUẢ: ĐI TIẾP / LOẠI / CẦN SOLO. Ô xám nhạt ở vòng sau là người không được thi vòng đó.',
+  '6. NHẬP ĐIỂM: mở sheet NHẬP ĐIỂM, chọn nội dung và vòng ở ô vàng. Sheet chỉ hiện người được thi vòng đó, đã chia loạt / lane. Vòng 1 xếp theo SBD; từ vòng 2 xếp theo điểm xét vòng trước, ÍT điểm bắn trước, NHIỀU điểm bắn cuối. Trọng tài Điểm cầm tờ A5 gõ điểm (đã nhân hệ số) vào cột ĐIỂM. Máy tự tính ĐIỂM XÉT và KẾT QUẢ. Nhập đủ cả vòng (kể cả solo) thì sheet tự chuyển sang vòng tiếp theo.',
+  '   Sheet mang tên nội dung (BIA GIẤY, BIA ĐỔ...) là bảng tổng hợp mọi vòng; sửa điểm ở đó cũng được.',
   '7. CẦN SOLO: nhập số trúng solo vào cột SOLO cho cả nhóm bằng điểm. Vẫn hòa ở ranh giới thì máy báo SOLO LẠI, nhập tiếp cột SOLO LẠI.',
   '8. BỎ THI: ai không thi thì đánh x ở cột BỎ THI. Không xóa dòng.',
   '9. IN DANH SÁCH: chọn nội dung và vòng số ở ô vàng, máy ra danh sách người được thi vòng đó, đã chia loạt / lane. Bấm Ctrl+P để in.',
