@@ -1022,11 +1022,12 @@ function ghiTuNhapDiem_(s, chup) {
     }
   });
   if (!doi) return; // lần chạy trước đã ghi giúp rồi
+  var xong = function (tt) { var v = tt && tt.ket.vong[r]; return !!(v && v.thi && !v.chuaNhap && !v.canSolo); };
+  var xongTruoc = xong(tinhNoiDungSheet_(ten, false)); // sửa điểm ở vòng đã xong thì không tự nhảy vòng
   sh.getRange(DONG_DAU_ND, cotMain, nMain, nNhap).setValues(khoi);
   var t = tinhNoiDungSheet_(ten, true);
   if (!t) return;
-  var v = t.ket.vong[r];
-  if (v.thi && !v.chuaNhap && !v.canSolo) {
+  if (xong(t) && !xongTruoc) {
     if (r < e.rounds.length - 1) {
       if (cungView) { s.getRange(3, 2).setValue(r + 2); veNhapDiem_(); }
       thongBao_(e.rounds[r].name + ' đã đủ điểm. Đã chuyển sang ' + e.rounds[r + 1].name + ' với thứ tự bắn mới.', 'Xong vòng');

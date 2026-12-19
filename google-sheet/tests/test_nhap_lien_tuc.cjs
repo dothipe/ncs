@@ -17,3 +17,12 @@ ctx.onEdit({range:nh.getRange(7,8)}); ctx.onEdit({range:nh.getRange(8,8)});
 rows.forEach(x=>nh.set(x[0],8,x[2])); ctx.onEdit({range:nh.getRange(6,8,3,1)});
 assert.deepEqual(rows.map(x=>cn.cell(idRow(x[1]),cotV3)),rows.map(x=>x[2]));
 console.log('RACE OK');
+// sửa điểm ở vòng đã đủ điểm: không được nhảy vòng
+nh.set(3,2,1); ctx.onEdit({range:nh.getRange(3,2)});
+const old=nh.cell(6,8); nh.set(6,8,old+5); ctx.onEdit({range:nh.getRange(6,8)});
+assert.equal(nh.cell(3,2),1,'không nhảy vòng'); assert.equal(nh.cell(6,8),old+5);
+nh.set(6,8,old); ctx.onEdit({range:nh.getRange(6,8)}); assert.equal(nh.cell(3,2),1);
+// vòng chưa đủ: xóa 1 điểm rồi nhập lại -> nhảy vòng
+nh.set(6,8,''); ctx.onEdit({range:nh.getRange(6,8)}); assert.equal(nh.cell(3,2),1);
+nh.set(6,8,old); ctx.onEdit({range:nh.getRange(6,8)}); assert.equal(nh.cell(3,2),2,'đủ điểm thì nhảy vòng');
+console.log('ADVANCE OK');
