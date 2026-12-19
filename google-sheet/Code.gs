@@ -823,10 +823,11 @@ function tinhLaiTatCa() {
   thongBao_('Đã tính lại tất cả nội dung.');
 }
 
-function khoa_(fn) {
+function khoa_(fn, imLang) {
   var lock = LockService.getDocumentLock();
   if (!lock) return fn();
-  lock.waitLock(25000);
+  if (imLang) { if (!lock.tryLock(28000)) return; } // lần chạy sau sẽ đồng bộ bù
+  else lock.waitLock(25000);
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
@@ -837,7 +838,15 @@ function onEdit(ev) {
   var r = ev.range.getRow(), c = ev.range.getColumn();
   if (ten === SH_NHAP) {
     if (c === 2 && r <= 3) { veNhapDiem_(); return; }
-    if (r + ev.range.getNumRows() - 1 >= DONG_DAU_NHAP) khoa_(function () { ghiTuNhapDiem_(ev.range); });
+    if (r + ev.range.getNumRows() - 1 < DONG_DAU_NHAP) return;
+    // Chụp ngay giá trị vừa gõ + nội dung/vòng đang chọn, TRƯỚC khi chờ khóa:
+    // trọng tài gõ liên tục thì các lần chạy xếp hàng chờ nhau, không được để mất điểm.
+    var r0 = Math.max(r, DONG_DAU_NHAP), nr = r + ev.range.getNumRows() - r0;
+    var chup = {
+      chon: sh.getRange(2, 2, 2, 1).getValues(),
+      gt: sh.getRange(r0, 1, nr, Math.max(sh.getLastColumn(), COT_NHAP + 4)).getValues()
+    };
+    khoa_(function () { ghiTuNhapDiem_(sh, chup); }, true);
     return;
   }
   if (ten === SH_XH) { if (c === 2 && r <= 2) veXepHang_(); return; }
@@ -979,46 +988,77 @@ function veNhapDiem_() {
   for (var c = COT_NHAP; c <= hdr.length; c++) s.setColumnWidth(c, 80);
 }
 
-/** Trọng tài gõ ở sheet NHẬP ĐIỂM: ghi về sheet nội dung theo SBD, tính lại, vòng đủ điểm thì chuyển vòng sau. */
-function ghiTuNhapDiem_(range) {
-  var s = range.getSheet();
-  var ten = chuanTen_(s.getRange(2, 2).getValue());
-  var r = (soHoa_(s.getRange(3, 2).getValue()) || 1) - 1;
+/**
+ * Trọng tài gõ ở sheet NHẬP ĐIỂM: ghi về sheet nội dung theo SBD, tính lại, vòng đủ điểm thì chuyển vòng sau.
+ * Không bao giờ ghi đè cột nhập của sheet NHẬP ĐIỂM (trừ khi chuyển vòng), để gõ liên tục không bị mất điểm.
+ * Mỗi lần chạy đồng bộ TẤT CẢ ô nhập đang hiện, nên lần chạy nào bị lỡ thì lần sau bù lại.
+ */
+function ghiTuNhapDiem_(s, chup) {
+  var ten = chuanTen_(chup.chon[0][0]);
+  var r = (soHoa_(chup.chon[1][0]) || 1) - 1;
   var e = docCaiDat_().filter(function (x) { return x.name === ten; })[0];
   var sh = ss_().getSheetByName(ten);
-  if (!e || !sh || !docBoCuc_(ten)) return;
-  var bc = boCuc_(e);
-  var c0 = range.getColumn(), r0 = Math.max(range.getRow(), DONG_DAU_NHAP);
-  var r1 = range.getRow() + range.getNumRows() - 1;
-  var nNhap = bc.nhap.length;
-  var cA = Math.max(c0, COT_NHAP), cB = Math.min(c0 + range.getNumColumns() - 1, COT_NHAP + nNhap - 1);
-  if (cA > cB || r0 > r1) { veNhapDiem_(); return; }
-  var gt = s.getRange(r0, 1, r1 - r0 + 1, COT_NHAP + nNhap - 1).getValues();
+  if (!e || !sh || !docBoCuc_(ten) || r >= e.rounds.length) return;
+  var bc = boCuc_(e), nNhap = bc.nhap.length;
+  var hienTai = s.getRange(2, 2, 2, 1).getValues();
+  var cungView = chuanTen_(hienTai[0][0]) === ten && (soHoa_(hienTai[1][0]) || 1) - 1 === r;
+  var rows = chup.gt;
+  if (cungView && s.getLastRow() >= DONG_DAU_NHAP) {
+    rows = s.getRange(DONG_DAU_NHAP, 1, s.getLastRow() - DONG_DAU_NHAP + 1, COT_NHAP + nNhap - 1).getValues();
+  }
   var nMain = sh.getLastRow() - DONG_DAU_ND + 1;
   if (nMain < 1) return;
   var ids = sh.getRange(DONG_DAU_ND, 1, nMain, 1).getValues().map(function (x) { return maSo_(x[0]); });
   var cotMain = cotVong_(e, r) + 1;
-  gt.forEach(function (row) {
-    var id = maSo_(row[3]);
-    var i = ids.indexOf(id);
-    if (id === '' || i < 0) return;
-    var vals = [];
-    for (var c = cA; c <= cB; c++) vals.push(row[c - 1]);
-    sh.getRange(DONG_DAU_ND + i, cotMain + (cA - COT_NHAP), 1, vals.length).setValues([vals]);
-  });
-  var t = tinhNoiDungSheet_(ten, true);
-  if (t) {
-    var v = t.ket.vong[r];
-    if (v.thi && !v.chuaNhap && !v.canSolo) {
-      if (r < e.rounds.length - 1) {
-        s.getRange(3, 2).setValue(r + 2);
-        thongBao_(e.rounds[r].name + ' đã đủ điểm. Đã chuyển sang ' + e.rounds[r + 1].name + ' với thứ tự bắn mới.', 'Xong vòng');
-      } else {
-        thongBao_('Đã nhập xong vòng cuối. Xem kết quả ở sheet BẢNG XẾP HẠNG.', 'Xong nội dung');
-      }
+  var khoi = sh.getRange(DONG_DAU_ND, cotMain, nMain, nNhap).getValues();
+  var doi = false;
+  rows.forEach(function (row) {
+    var i = ids.indexOf(maSo_(row[3]));
+    if (maSo_(row[3]) === '' || i < 0) return;
+    for (var k = 0; k < nNhap; k++) {
+      var v = row[COT_NHAP - 1 + k];
+      if (v === undefined) continue;
+      if (String(v) !== String(khoi[i][k])) { khoi[i][k] = v; doi = true; }
     }
+  });
+  if (!doi) return; // lần chạy trước đã ghi giúp rồi
+  sh.getRange(DONG_DAU_ND, cotMain, nMain, nNhap).setValues(khoi);
+  var t = tinhNoiDungSheet_(ten, true);
+  if (!t) return;
+  var v = t.ket.vong[r];
+  if (v.thi && !v.chuaNhap && !v.canSolo) {
+    if (r < e.rounds.length - 1) {
+      if (cungView) { s.getRange(3, 2).setValue(r + 2); veNhapDiem_(); }
+      thongBao_(e.rounds[r].name + ' đã đủ điểm. Đã chuyển sang ' + e.rounds[r + 1].name + ' với thứ tự bắn mới.', 'Xong vòng');
+    } else {
+      if (cungView) capNhatCotTinhNhap_(s, t, r);
+      thongBao_('Đã nhập xong vòng cuối. Xem kết quả ở sheet BẢNG XẾP HẠNG.', 'Xong nội dung');
+    }
+  } else if (cungView) {
+    capNhatCotTinhNhap_(s, t, r);
   }
-  veLaiCacBang_(ten);
+  var xh = ss_().getSheetByName(SH_XH);
+  if (xh && chuanTen_(xh.getRange(2, 2).getValue()) === ten) veXepHang_();
+}
+
+/** Chỉ cập nhật các cột máy tính (ĐIỂM, ĐIỂM XÉT, KẾT QUẢ) và dòng tóm tắt của sheet NHẬP ĐIỂM. */
+function capNhatCotTinhNhap_(s, t, r) {
+  var e = t.e, bc = boCuc_(e);
+  s.getRange(2, 4).setValue(e.rounds[r].name + ': ' + t.ket.vong[r].tomTat);
+  var n = s.getLastRow() - DONG_DAU_NHAP + 1;
+  if (n < 1) return;
+  var viTri = {};
+  t.dong.forEach(function (d, j) { viTri[d.id] = j; });
+  var out = s.getRange(DONG_DAU_NHAP, 4, n, 1).getValues().map(function (x) {
+    var j = viTri[maSo_(x[0])];
+    var row = [];
+    if (j === undefined) { bc.tinh.forEach(function () { row.push(''); }); return row; }
+    var kq = t.ket.dong[j].vong[r];
+    if (e.parts > 1) row.push(kq.diem === null ? '' : kq.diem);
+    row.push(kq.xet === null ? '' : kq.xet, kq.kq === KQ_CHUA_NHAP ? '' : kq.kq);
+    return row;
+  });
+  s.getRange(DONG_DAU_NHAP, COT_NHAP + bc.nhap.length, n, bc.tinh.length).setValues(out);
 }
 
 function veXepHang_() {

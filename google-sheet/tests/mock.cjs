@@ -41,7 +41,7 @@ function load(files,answers){
   const ctx={console,JSON,Math,Date,
     SpreadsheetApp:{getActiveSpreadsheet:()=>ss,getUi:()=>({alert:(t,m)=>{alerts.push(m);return 'YES'},ButtonSet:{YES_NO:1,OK:2},Button:{YES:'YES'},createMenu:()=>NOOP,showModalDialog:(h,t)=>alerts.push('dialog:'+t)}),
       newDataValidation:()=>NOOP,newConditionalFormatRule:()=>NOOP,ProtectionType:{RANGE:1}},
-    LockService:{getDocumentLock:()=>({waitLock(){},releaseLock(){}})},
+    LockService:{getDocumentLock:()=>({waitLock(){},tryLock(){return true},releaseLock(){}})},
     CacheService:{getScriptCache:()=>({get:()=>null,put(){},removeAll(){}})},
     HtmlService:{createHtmlOutput:(h)=>{ctx.__html=h;return NOOP}},
     ScriptApp:{getService:()=>({getUrl:()=>null})},
