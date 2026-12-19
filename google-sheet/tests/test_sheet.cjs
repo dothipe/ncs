@@ -1,4 +1,4 @@
-const {load}=require('./mock.js');const assert=require('assert');
+const {load}=require('./mock.cjs');const assert=require('assert');
 const F=[__dirname+'/../Code.gs',__dirname+'/../DuLieuMau.gs'];
 const {ctx,ss,alerts}=load(F);
 ctx.onOpen();
