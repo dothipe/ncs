@@ -665,7 +665,7 @@ function dungSheetNoiDung_(e) {
     });
   } else if (!sh) {
     sh = ss.insertSheet(e.name);
-  } else if (sh.getLastRow() > 0) {
+  } else if (!bcCu && sh.getLastRow() > 0) {
     return e.name + ': BỎ QUA vì đã có sheet tên này nhưng không phải sheet nội dung. Đổi tên sheet đó rồi chạy lại.';
   }
 
