@@ -60,7 +60,11 @@ function dungMau_() {
     ss.setSpreadsheetLocale('en_US'); ss.setSpreadsheetTimeZone('Asia/Ho_Chi_Minh');
     var cu = ss.getSheets()[0];
     MAU_KEO.forEach(function (d, i) {
-      var sh = ss.insertSheet(d.ten, i); sh.getRange(1, 1).setNote('ĐANG DỰNG');
+      var sh = ss.insertSheet(d.ten, i), mr = sh.getMaxRows(), mc = sh.getMaxColumns();
+      // chỉnh số dòng, cột trước khi có công thức, vì chèn cột sau đó sẽ làm lệch tham chiếu
+      if (mc < d.C) sh.insertColumnsAfter(mc, d.C - mc); else if (mc > d.C) sh.deleteColumns(d.C + 1, mc - d.C);
+      if (mr > d.R + 1) sh.deleteRows(d.R + 2, mr - d.R - 1);
+      sh.getRange(1, 1).setNote('ĐANG DỰNG');
     });
     ss.deleteSheet(cu);
   }
@@ -74,9 +78,6 @@ function dungMau_() {
   }
 }
 function dungSheet_(sh, d) {
-  var mr = sh.getMaxRows(), mc = sh.getMaxColumns();
-  if (mc < d.C) sh.insertColumnsAfter(mc, d.C - mc); else if (mc > d.C) sh.deleteColumns(d.C + 1, mc - d.C);
-  if (mr > d.R + 1) sh.deleteRows(d.R + 2, mr - d.R - 1);
   var trai = function (x) {
     var a = [], o = [];
     x.forEach(function (p) { for (var i = 0; i < p[1]; i++) a.push(p[0]); });
