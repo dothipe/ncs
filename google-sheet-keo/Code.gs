@@ -28,6 +28,7 @@ function onOpen() {
     ss_().getSheets().forEach(function (sh) { if (laSheetCham_(sh)) chuanBiOTich_(sh); });
     capNhatVong_(null);
     lienKet_();
+    oKeoMoi_();
   } catch (e) { /* đang mở chỉ xem */ }
 }
 
@@ -73,9 +74,9 @@ function sttTuNhan_(s) { var m = /^(\d+)\./.exec(chu_(s)); return m ? Number(m[1
 /** Toàn bộ trạng thái của một sheet chấm, đọc một lần. */
 function docSheetCham_(sh) {
   var g = sh.getRange(1, 1, DONG_VIEN + SO_VIEN - 1, COT_NHO + 1).getValues();
-  var t = { sh: sh, tenVong: chu_(g[1][1]), tin: chu_(g[3][0]), o: [],
+  var t = { sh: sh, tenVong: chu_(g[1][1]), tin: chu_(g[3][0]), so: Number(g[8][COT_NHO - 1]) || SO_O, o: [],
     nut: [O_LUU, O_GOI, O_LUI].filter(function (c) { return g[DONG_NUT - 1][c - 1] === true; }) };
-  for (var k = 0; k < SO_O; k++) {
+  for (var k = 0; k < t.so; k++) {
     var x = { k: k, nhan: chu_(g[DONG_TEN - 1][1 + 2 * k]), stt: Number(g[DONG_TEN - 1 + k][COT_NHO - 1]) || 0,
       vong: chu_(g[DONG_TEN - 1 + k][COT_NHO]), trung: [], truot: [] };
     for (var n = 0; n < SO_VIEN; n++) {
@@ -96,6 +97,36 @@ function anVienThua_(sh, vg) {
   sh.showRows(DONG_VIEN, SO_VIEN);
   if (n < SO_VIEN) sh.hideRows(DONG_VIEN + n, SO_VIEN - n);
 }
+/** Số VĐV mỗi lượt ghi ở CÀI ĐẶT. */
+function soMoiLuot_() { return Math.max(1, Math.min(SO_O, Math.floor(Number(ss_().getSheetByName(SH_CD).getRange(7, 2).getValue())) || 2)); }
+/** Số ô VĐV đang hiện trên sheet chấm (nhớ ở ô ẩn K9; trống là hiện đủ SO_O ô). */
+function soHien_(sh) { return Number(sh.getRange(9, COT_NHO).getValue()) || SO_O; }
+/** Hiện đúng số ô VĐV theo CÀI ĐẶT. Ô bị bớt đang có người thì lưu điểm đã tích trước rồi mới cất. */
+function capSoO_(sh) {
+  var cu = soHien_(sh), moi = soMoiLuot_(), k;
+  if (cu === moi) return;
+  if (moi < cu) {
+    if (docSheetCham_(sh).o.slice(moi).some(function (x) { return x.stt || x.nhan; }) && ghiDiem_(sh, null).loi.length) return;
+    for (k = moi; k < cu; k++) {
+      dat_(sh, k, null, null);
+      sh.getRange(DONG_VIEN, 2 + 2 * k, SO_VIEN, 2).removeCheckboxes().clearContent();
+      sh.getRange(DONG_TEN, 2 + 2 * k).clearDataValidations();
+      sh.getRange(8, 2 + 2 * k, 1, 2).clearContent();
+      sh.getRange(DONG_TEN, 2 + 2 * k, DONG_VIEN + SO_VIEN - DONG_TEN, 2).setBackground(null).setBorder(false, false, false, false, false, false);
+    }
+  } else {
+    var chonTen = sh.getRange(DONG_TEN, 2).getDataValidation();
+    for (k = cu; k < moi; k++) {
+      sh.getRange(DONG_VIEN, 2 + 2 * k, SO_VIEN, 2).insertCheckboxes();
+      sh.getRange(DONG_TEN, 2 + 2 * k).setDataValidation(chonTen);
+      sh.getRange(DONG_TEN, 2 + 2 * k, 1, 2).setBackground('#FFF2CC');
+      sh.getRange(8, 2 + 2 * k, 1, 2).setValues([['TRÚNG', 'TRƯỢT']]).setBackgrounds([['#C6EFCE', '#FFC7CE']]);
+    }
+  }
+  // kẻ lại khung sau cùng, vì cạnh ô bị bớt chung với ô bên cạnh
+  sh.getRange(DONG_TEN, 2, DONG_VIEN + SO_VIEN - DONG_TEN, 2 * moi).setBorder(true, true, true, true, true, true, '#BFBFBF', SpreadsheetApp.BorderStyle.SOLID);
+  sh.getRange(9, COT_NHO).setValue(moi);
+}
 /** Đưa VĐV v (hoặc null) vào ô k, hiện lại điểm đã lưu của vòng vg nếu có. */
 function dat_(sh, k, v, vg) {
   var cu = v && vg ? v.d[vg.i] : '', bang = [];
@@ -113,7 +144,7 @@ function dat_(sh, k, v, vg) {
 function onEdit(ev) {
   if (!ev || !ev.range) return;
   var rg = ev.range, sh = rg.getSheet();
-  if (sh.getName() === SH_CD) { capNhatVong_(ev); lienKet_(); return; }
+  if (sh.getName() === SH_CD) { suaCaiDat_(ev); return; }
   if (!laSheetCham_(sh)) return;
   var r = rg.getRow(), c = rg.getColumn(), r1 = r + rg.getNumRows() - 1, c1 = c + rg.getNumColumns() - 1, cuoi = 1 + 2 * SO_O, sua = null;
   if (r1 >= DONG_VIEN && c1 >= 2 && c <= cuoi) {
@@ -131,6 +162,22 @@ function onEdit(ev) {
       if (lan && !coViec) break;
       Utilities.sleep(400);
     }
+  } finally { if (lock) lock.releaseLock(); }
+}
+
+function suaCaiDat_(ev) {
+  var lock = LockService.getDocumentLock();
+  if (lock) lock.tryLock(15000);
+  try {
+    var o = ev.range.getSheet().getRange(18, 2);
+    if (ev.range.getRow() === 18 && ev.range.getColumn() === 2) {
+      var chon = KEO_MOI.indexOf(chu_(o.getValue()));
+      if (chon >= 0) { xoaKeo_(chon === 1); o.setValue(''); }
+      return;
+    }
+    capNhatVong_(ev);
+    lienKet_();
+    oKeoMoi_();
   } finally { if (lock) lock.releaseLock(); }
 }
 
@@ -238,7 +285,8 @@ function goi_(sh, kq, dau) {
   // người đang mở dở chỉ gọi lại khi không còn ai khác
   var moiTinh = con.filter(function (v) { return !dangMo[v.stt + '|' + vg.ten]; });
   if (moiTinh.length) con = moiTinh;
-  var soGoi = Math.max(1, Math.min(SO_O, Number(ss_().getSheetByName(SH_CD).getRange(7, 2).getValue()) || 2));
+  capSoO_(sh);
+  var soO = soHien_(sh), soGoi = Math.min(soO, soMoiLuot_());
   // xen kẽ team: ưu tiên team chưa có người trong lượt, rồi team còn nhiều người chờ nhất
   var chon = [];
   while (chon.length < soGoi && con.length) {
@@ -255,7 +303,7 @@ function goi_(sh, kq, dau) {
   nhoLuot_(sh, t);
   if (vg.ten !== t.tenVong) sh.getRange(2, 2).setValue(vg.ten);
   anVienThua_(sh, vg);
-  for (var k = 0; k < SO_O; k++) dat_(sh, k, chon[k] || null, vg);
+  for (var k = 0; k < soO; k++) dat_(sh, k, chon[k] || null, vg);
   nhanTin_(sh, dau + (vg.ten !== t.tenVong ? 'Sang ' + vg.ten + '. ' : '') + 'Mời ' + chon.map(function (v) { return v.ten; }).join(', ') + '.');
 }
 /** VĐV đang mở ở sheet NHẬP ĐIỂM khác (trọng tài khác): stt -> tên sheet. */
@@ -283,7 +331,7 @@ function luotTruoc_(sh, sua) {
   nhoLuot_(sh, kq.t);
   sh.getRange(2, 2).setValue(vg.ten);
   anVienThua_(sh, vg);
-  for (var k = 0; k < SO_O; k++) dat_(sh, k, ds[k] || null, vg);
+  for (var k = 0; k < kq.t.so; k++) dat_(sh, k, ds[k] || null, vg);
   nhanTin_(sh, 'Mở lại lượt trước, ' + vg.ten + '. Tích lại là lưu ngay.');
 }
 
@@ -296,6 +344,7 @@ function capNhatVong_(ev) {
   var tenCu = rg && rg.getColumn() === 5 && rg.getNumRows() === 1 && rg.getNumColumns() === 1 && vongs[i] ? chu_(ev.oldValue) : '';
   ss_().getSheets().forEach(function (sh) {
     if (!laSheetCham_(sh)) return;
+    capSoO_(sh);
     var ten = chu_(sh.getRange(2, 2).getValue()), vg = vongs.filter(function (v) { return v.ten && v.ten === ten; })[0];
     if (tenCu && tenCu === ten && !vg && vongs[i].ten) {
       vg = vongs[i];
@@ -366,17 +415,32 @@ function keoMoi_(caVdv) {
   var ui = SpreadsheetApp.getUi();
   if (ui.alert('Kèo ná cao su', (caVdv ? 'Xóa hết VĐV và điểm' : 'Xóa hết điểm (giữ VĐV)') + ' trong file này để làm kèo mới?\n' +
       'Muốn giữ kèo cũ thì bấm Không, rồi Tệp > Tạo bản sao trước.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  xoaKeo_(caVdv);
+}
+/** Ô "Làm kèo mới" ở CÀI ĐẶT (B18): chọn trong danh sách là xóa, dùng được cả trên điện thoại. */
+var KEO_MOI = ['Xóa điểm, giữ VĐV', 'Xóa cả VĐV và điểm'];
+function oKeoMoi_() {
+  var cd = ss_().getSheetByName(SH_CD), o = cd.getRange(18, 2);
+  if (chu_(cd.getRange(18, 1).getValue()) === 'Làm kèo mới') return;
+  cd.getRange(18, 1).setValue('Làm kèo mới').setFontFamily('Arial').setFontSize(10).setFontWeight('bold');
+  o.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(KEO_MOI, true).setAllowInvalid(false)
+    .setHelpText('Chọn là xóa ngay. Muốn giữ kèo cũ thì tạo bản sao trước.').build());
+  o.setBackground('#FFF2CC').setFontFamily('Arial').setFontSize(10);
+}
+function xoaKeo_(caVdv) {
   var dk = ss_().getSheetByName(SH_DK), vong = docVong_(dsVong_().map(function (v) { return v.ten; }).filter(String)[0]);
   dk.getRange(DK_DONG, DK_CHI_TIET, SO_VDV, SO_VONG).clearContent();
   if (caVdv) dk.getRange(DK_DONG, 2, SO_VDV, 2).clearContent();
   ss_().getSheetByName(SH_SOLO).getRange(5, 3, SO_TEAM, SO_SOLO).clearContent();
   ss_().getSheets().forEach(function (sh) {
     if (!laSheetCham_(sh)) return;
-    for (var k = 0; k < SO_O; k++) dat_(sh, k, null, null);
+    for (var k = 0, n = soHien_(sh); k < n; k++) dat_(sh, k, null, null);
     if (vong) { sh.getRange(2, 2).setValue(vong.ten); anVienThua_(sh, vong); }
     sh.getRange(10, COT_NHO, 1, 2).clearContent();
     nhanTin_(sh, 'Kèo mới. Tích ô bên trái GỌI TIẾP để bắt đầu.');
   });
+  ss_().getSheetByName(SH_CD).getRange(19, 1).setValue('✓ Đã xóa ' + (caVdv ? 'VĐV và điểm' : 'điểm') + ' lúc ' +
+    Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'HH:mm dd/MM') + '.').setFontFamily('Arial').setFontSize(10).setFontColor('#006100');
 }
 
 // ------------------------------------------------------------------ TRANG WEB: CHẤM ĐIỂM (trọng tài) VÀ XEM (khán giả)

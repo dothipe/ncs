@@ -32,9 +32,9 @@ HUONG_DAN = [
     "KÈO NÁ CAO SU",
     "Mỗi file là MỘT kèo. Có kèo mới: vào Tệp > Tạo bản sao từ file mẫu. Chỉ gõ vào ô VÀNG, các ô khác máy tự tính.",
     "",
-    "1. CÀI ĐẶT: ghi tên kèo, tên các team (2 đến 4 team) và các vòng (tối đa 10). Mỗi vòng ghi SỐ VIÊN và ĐIỂM MỖI VIÊN TRÚNG, ví dụ vòng 10m là 10 điểm, vòng 15m là 15 điểm. Vòng nào không dùng thì xóa trống cả dòng. SỐ VĐV MỖI LƯỢT là số người máy gọi vào chấm cùng lúc.",
+    "1. CÀI ĐẶT: ghi tên kèo, tên các team (2 đến 4 team) và các vòng (tối đa 10). Mỗi vòng ghi SỐ VIÊN và ĐIỂM MỖI VIÊN TRÚNG, ví dụ vòng 10m là 10 điểm, vòng 15m là 15 điểm. Vòng nào không dùng thì xóa trống cả dòng. SỐ VĐV MỖI LƯỢT (1 đến 4) là số người chấm cùng lúc, NHẬP ĐIỂM hiện đúng bấy nhiêu ô. LÀM KÈO MỚI: chọn trong ô đó để xóa điểm, hoặc xóa cả VĐV và điểm.",
     "2. ĐĂNG KÝ: ghi họ tên VĐV và chọn team. Điểm ở sheet này máy tự ghi, không gõ vào.",
-    "3. NHẬP ĐIỂM: chọn vòng, gọi 1 đến 4 VĐV vào (chọn tên, hoặc tích GỌI TIẾP để máy gọi người chưa bắn, xen kẽ các team). Mỗi viên tích vào TRÚNG hoặc TRƯỢT, tích viên nào máy lưu ngay viên đó. Lỡ thoát ra thì mở lại chấm tiếp. Bắn xong lượt thì tích LƯU ĐIỂM để chốt, máy tự gọi người tiếp theo.",
+    "3. NHẬP ĐIỂM: chọn vòng, gọi VĐV vào (chọn tên, hoặc tích GỌI TIẾP để máy gọi người chưa bắn, xen kẽ các team). Mỗi viên tích vào TRÚNG hoặc TRƯỢT, tích viên nào máy lưu ngay viên đó. Lỡ thoát ra thì mở lại chấm tiếp. Bắn xong lượt thì tích LƯU ĐIỂM để chốt, máy tự gọi người tiếp theo.",
     "4. Còn viên chưa chấm thì máy chưa chốt và báo còn thiếu mấy viên. Muốn sửa: tích LƯỢT TRƯỚC, hoặc chọn lại đúng vòng và tên VĐV, rồi tích lại viên sai.",
     "5. Không ai bị loại. Mọi người bắn hết các vòng, điểm cộng vào tổng của team. Team nào tổng cao hơn thì thắng.",
     "6. SOLO: chấm đủ mà các team dẫn đầu bằng nhau thì máy báo CẦN SOLO. Sang sheet SOLO gõ điểm (hoặc số viên trúng) SOLO 1 của từng team. Vẫn bằng thì gõ tiếp SOLO 2, SOLO 3... "
