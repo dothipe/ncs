@@ -355,6 +355,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Tính lại tất cả', 'tinhLaiTatCa')
     .addItem('Link bảng điểm trực tiếp (cho khán giả)', 'hienLinkBangDiem')
+    .addItem('Chép vùng đang chọn thành ảnh (dán vào Zalo)', 'chepAnhVungChon')
     .addSeparator()
     .addItem('Nạp dữ liệu chạy thử (Bia đổ VSC 2025)', 'napDuLieuMau')
     .addToUi();
@@ -1248,7 +1249,8 @@ var HUONG_DAN = [
   '7. Sheet CÁ NHÂN / ĐỒNG ĐỘI là bảng tổng hợp mọi vòng; sửa điểm ở đó cũng được. Ai bỏ thi thì đánh x ở cột BỎ THI, không xóa dòng.',
   '8. BẢNG XẾP HẠNG: chọn nội dung, máy xếp hạng (vào vòng sâu hơn đứng trên, cùng vòng thì so điểm xét, rồi solo, rồi điểm vòng ghi ở cột HÒA KHI XẾP HẠNG) và ghi tên giải.',
   '9. Bảng điểm trực tiếp cho khán giả (không bắt buộc): xem menu "Link bảng điểm trực tiếp".',
-  '10. NHÀ TÀI TRỢ: ghi tên, tiền mặt, hiện vật của từng nhà tài trợ / người ủng hộ để vinh danh. Máy tự cộng tổng tiền mặt.',
+  '10. Gửi bảng qua Zalo: bôi đen vùng cần gửi, bấm menu "Chép vùng đang chọn thành ảnh", bấm Sao chép ảnh, sang Zalo bấm Ctrl+V.',
+  '11. NHÀ TÀI TRỢ: ghi tên, tiền mặt, hiện vật của từng nhà tài trợ / người ủng hộ để vinh danh. Máy tự cộng tổng tiền mặt.',
   '',
   'LƯU Ý',
   '• Chỉ một người (trọng tài Điểm) nhập điểm. Ai khác chỉ cần quyền Xem.',
@@ -1476,4 +1478,97 @@ var TRANG_BANG_DIEM = '<!DOCTYPE html><html><head><base target="_top"><meta char
 'function doiNd(){document.getElementById("vg").value="";tai();}' +
 'function tai(){var n=document.getElementById("nd").value,v=document.getElementById("vg").value;google.script.run.withSuccessHandler(ve).withFailureHandler(function(e){document.getElementById("tt").textContent="Lỗi tải: "+e.message;}).bangDiemDuLieu(n,v);}' +
 'tai();setInterval(tai,20000);' +
+'</script></body></html>';
+
+/**
+ * CHÉP VÙNG ĐANG CHỌN THÀNH ẢNH: chọn một vùng trong sheet, bấm menu, máy vẽ lại vùng đó thành ảnh PNG
+ * (giữ màu nền, màu chữ, chữ đậm, độ rộng cột, ô gộp) để dán vào Zalo, Messenger...
+ */
+var CHUP_MAX_DONG = 400, CHUP_MAX_COT = 40;
+// màu của định dạng có điều kiện (Apps Script không đọc được), tô lại theo chữ
+var CHUP_MAU_KQ = {};
+CHUP_MAU_KQ[KQ_DI_TIEP] = ['#C6EFCE', '#006100'];
+CHUP_MAU_KQ[KQ_LOAI] = ['#FFC7CE', '#9C0006'];
+CHUP_MAU_KQ[KQ_CAN_SOLO] = ['#FFEB9C', '#9C5700'];
+CHUP_MAU_KQ[KQ_SOLO_LAI] = ['#FFEB9C', '#9C5700'];
+
+function chepAnhVungChon() {
+  var sh = SpreadsheetApp.getActiveSheet();
+  var rg = sh.getActiveRange();
+  if (!rg || (rg.getNumRows() === 1 && rg.getNumColumns() === 1)) {
+    baoLoi_('Hãy bôi đen vùng cần chụp (ví dụ cả bảng), rồi bấm lại menu này.');
+    return;
+  }
+  if (rg.getNumRows() > CHUP_MAX_DONG || rg.getNumColumns() > CHUP_MAX_COT) {
+    baoLoi_('Vùng chọn quá lớn (tối đa ' + CHUP_MAX_DONG + ' dòng, ' + CHUP_MAX_COT + ' cột). Hãy chọn vùng nhỏ hơn.');
+    return;
+  }
+  var d = duLieuChup_(sh, rg);
+  var html = HtmlService.createHtmlOutput(TRANG_CHUP.replace('__DATA__', JSON.stringify(d).replace(/</g, '\\u003c')))
+    .setWidth(1000).setHeight(640);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Ảnh vùng đã chọn');
+}
+
+function duLieuChup_(sh, rg) {
+  var r0 = rg.getRow(), c0 = rg.getColumn(), nr = rg.getNumRows(), nc = rg.getNumColumns();
+  var w = [], h = [];
+  for (var c = 0; c < nc; c++) w.push(sh.isColumnHiddenByUser(c0 + c) ? 0 : sh.getColumnWidth(c0 + c));
+  for (var r = 0; r < nr; r++) {
+    var an = sh.isRowHiddenByUser(r0 + r);
+    try { an = an || sh.isRowHiddenByFilter(r0 + r); } catch (e) { /* không có bộ lọc */ }
+    h.push(an ? 0 : sh.getRowHeight(r0 + r));
+  }
+  var gop = rg.getMergedRanges().map(function (m) {
+    return [m.getRow() - r0, m.getColumn() - c0, m.getNumRows(), m.getNumColumns()];
+  });
+  return {
+    v: rg.getDisplayValues(), bg: rg.getBackgrounds(), fc: rg.getFontColors(), fw: rg.getFontWeights(),
+    fi: rg.getFontStyles(), fs: rg.getFontSizes(), ha: rg.getHorizontalAlignments(), va: rg.getVerticalAlignments(),
+    wr: rg.getWraps(), w: w, h: h, gop: gop, kq: CHUP_MAU_KQ, ten: sh.getName()
+  };
+}
+
+var TRANG_CHUP = '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8"><style>' +
+'body{font-family:Arial,sans-serif;margin:0;padding:10px;color:#222}' +
+'.nut{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}' +
+'button,a.b{font-size:14px;padding:8px 14px;border-radius:6px;border:0;background:#1F3864;color:#fff;cursor:pointer;text-decoration:none}' +
+'a.b{background:#2F5597}#tb{font-size:13px;color:#555}' +
+'.khung{overflow:auto;border:1px solid #ddd;max-height:520px;background:#f5f5f5}img{display:block;max-width:none}' +
+'</style></head><body>' +
+'<div class="nut"><button id="chep" onclick="chep()">📋 Sao chép ảnh</button><a class="b" id="tai" download="bang.png">⬇ Tải ảnh</a>' +
+'<span id="tb">Đang vẽ…</span></div><div class="khung"><img id="anh" alt="Ảnh vùng đã chọn"></div>' +
+'<script>var D=__DATA__;' +
+'var S=2,LINE="#9E9E9E";' +
+'function so(s){return /^[-+]?[\\d.,]+%?$/.test(String(s).trim());}' +
+'function font(r,c){var f=(D.fi[r][c]==="italic"?"italic ":"")+(D.fw[r][c]==="bold"?"bold ":"")+(D.fs[r][c]*4/3)+"px Arial";return f;}' +
+'function ngat(ctx,t,maxW){var out=[];String(t).split("\\n").forEach(function(p){var w=p.split(" "),l="";w.forEach(function(x){var th=l?l+" "+x:x;if(ctx.measureText(th).width>maxW&&l){out.push(l);l=x;}else l=th;});out.push(l);});return out;}' +
+'function ve(){var nr=D.v.length,nc=D.v[0].length;' +
+'var phu={},goc={};D.gop.forEach(function(m){if(m[0]<0||m[1]<0)return;goc[m[0]+","+m[1]]=m;for(var i=0;i<m[2];i++)for(var j=0;j<m[3];j++)if(i||j)phu[(m[0]+i)+","+(m[1]+j)]=1;});' +
+'var c0=document.createElement("canvas").getContext("2d");var h=D.h.slice();' +
+'for(var r=0;r<nr;r++){if(!h[r])continue;for(var c=0;c<nc;c++){if(!D.wr[r][c]||phu[r+","+c]||!D.v[r][c])continue;c0.font=font(r,c);var ww=D.w[c];var m=goc[r+","+c];if(m){ww=0;for(var j=0;j<m[3];j++)ww+=D.w[c+j]||0;}' +
+'var n=ngat(c0,D.v[r][c],ww-8).length,lh=D.fs[r][c]*4/3*1.25,can=n*lh+6;if(!m||m[2]===1)h[r]=Math.max(h[r],can);}}' +
+'var X=[0],Y=[0];for(var c=0;c<nc;c++)X.push(X[c]+D.w[c]);for(var r=0;r<nr;r++)Y.push(Y[r]+h[r]);' +
+'var W=X[nc]+1,H=Y[nr]+1;var cv=document.createElement("canvas");cv.width=W*S;cv.height=H*S;var g=cv.getContext("2d");g.scale(S,S);' +
+'g.fillStyle="#fff";g.fillRect(0,0,W,H);g.textBaseline="middle";' +
+'for(var r=0;r<nr;r++){if(!h[r])continue;for(var c=0;c<nc;c++){if(!D.w[c]||phu[r+","+c])continue;' +
+'var m=goc[r+","+c],x=X[c]+.5,y=Y[r]+.5,w=D.w[c],hh=h[r];if(m){w=X[Math.min(nc,c+m[3])]-X[c];hh=Y[Math.min(nr,r+m[2])]-Y[r];}' +
+'var t=D.v[r][c],bg=D.bg[r][c]||"#ffffff",fc=D.fc[r][c]||"#000000",k=D.kq[String(t).trim()];' +
+'if(k&&(bg.toLowerCase()==="#ffffff"||bg.toLowerCase()==="#efefef")){bg=k[0];fc=k[1];}' +
+'g.fillStyle=bg;g.fillRect(x,y,w,hh);g.strokeStyle=LINE;g.lineWidth=1;g.strokeRect(x,y,w,hh);' +
+'if(t==="")continue;g.save();g.beginPath();g.rect(x+1,y+1,w-2,hh-2);g.clip();g.font=font(r,c);if(k)g.font="bold "+g.font.replace("bold ","");g.fillStyle=fc;' +
+'var ha=String(D.ha[r][c]||"general").toLowerCase(),al=ha.indexOf("center")>=0?"center":ha.indexOf("right")>=0?"right":ha.indexOf("left")>=0?"left":(so(t)?"right":"left");' +
+'var tx=al==="center"?x+w/2:al==="right"?x+w-4:x+4;g.textAlign=al;' +
+'var lines=D.wr[r][c]?ngat(g,t,w-8):[String(t).replace(/\\n/g," ")],lh=D.fs[r][c]*4/3*1.25,tot=lines.length*lh;' +
+'var va=String(D.va[r][c]||"bottom").toLowerCase(),y0=va==="top"?y+3:va==="middle"?y+(hh-tot)/2:y+hh-tot-3;' +
+'lines.forEach(function(l,i){g.fillText(l,tx,y0+lh*(i+.5));});g.restore();}}' +
+'return cv;}' +
+'var BLOB=null;' +
+'try{var cv=ve();var url=cv.toDataURL("image/png");document.getElementById("anh").src=url;document.getElementById("anh").style.width=(cv.width/S)+"px";' +
+'document.getElementById("tai").href=url;document.getElementById("tai").download=(D.ten||"bang")+".png";' +
+'cv.toBlob(function(b){BLOB=b;});document.getElementById("tb").textContent="Bấm Sao chép ảnh rồi dán (Ctrl+V) vào Zalo. Không được thì bấm chuột phải vào ảnh → Sao chép hình ảnh.";}' +
+'catch(e){document.getElementById("tb").textContent="Lỗi vẽ ảnh: "+e.message;}' +
+'function chep(){var tb=document.getElementById("tb");' +
+'if(!BLOB||!navigator.clipboard||!window.ClipboardItem){tb.textContent="Trình duyệt không cho chép tự động. Bấm chuột phải vào ảnh → Sao chép hình ảnh, rồi dán vào Zalo.";return;}' +
+'navigator.clipboard.write([new ClipboardItem({"image/png":BLOB})]).then(function(){tb.textContent="✅ Đã chép ảnh. Sang Zalo bấm Ctrl+V để dán.";},' +
+'function(){tb.textContent="Trình duyệt không cho chép tự động. Bấm chuột phải vào ảnh → Sao chép hình ảnh, rồi dán vào Zalo.";});}' +
 '</script></body></html>';
