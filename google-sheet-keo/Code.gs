@@ -28,7 +28,7 @@ function onOpen() {
     ss_().getSheets().forEach(function (sh) { if (laSheetCham_(sh)) chuanBiOTich_(sh); });
     capNhatVong_(null);
     lienKet_();
-    oKeoMoi_();
+    oThem_();
   } catch (e) { /* đang mở chỉ xem */ }
 }
 
@@ -177,7 +177,7 @@ function suaCaiDat_(ev) {
     }
     capNhatVong_(ev);
     lienKet_();
-    oKeoMoi_();
+    oThem_();
   } finally { if (lock) lock.releaseLock(); }
 }
 
@@ -250,25 +250,26 @@ function ghiDiem_(sh, sua) {
   return kq;
 }
 
-/** Nút LƯU ĐIỂM: chốt lượt; mọi người đủ viên thì gọi lượt tiếp theo. */
+/** Nút LƯU ĐIỂM: chốt lượt; mọi người đủ viên thì chờ chọn người tiếp theo, hoặc máy gọi, tùy CÀI ĐẶT. */
 function luuDiem_(sh, sua) {
   var kq = ghiDiem_(sh, sua);
   if (kq.loi.length) return;
-  if (!kq.xong.length) { nhanTin_(sh, 'Chưa gọi VĐV nào. Tích GỌI TIẾP hoặc chọn tên.'); return; }
+  if (!kq.xong.length) { nhanTin_(sh, 'Chưa gọi VĐV nào. Chọn tên, hoặc tích GỌI TIẾP để máy gọi.'); return; }
   var thieu = kq.xong.filter(function (x) { return x.thieu; });
   if (thieu.length) {
     nhanTin_(sh, '⚠ Chưa chốt: ' + thieu.map(function (x) { return x.ten + ' còn ' + x.thieu + ' viên chưa chấm'; }).join(', ') + '. Các viên đã tích vẫn được lưu.');
     return;
   }
-  goi_(sh, kq, '✅ ' + kq.xong.map(function (x) { return x.ten + ' ' + x.diem + 'đ'; }).join(', ') + '. ');
+  goi_(sh, kq, '✅ ' + kq.xong.map(function (x) { return x.ten + ' ' + x.diem + 'đ'; }).join(', ') + '. ', !cachGoi_());
 }
-/** Nút GỌI TIẾP: bỏ qua lượt đang mở (điểm đã tích vẫn lưu), gọi người chưa bắn. */
+/** Nút GỌI TIẾP: bỏ qua lượt đang mở (điểm đã tích vẫn lưu), máy gọi người chưa bắn, kể cả khi đang để Tự chọn. */
 function goiTiep_(sh, sua) {
   var kq = ghiDiem_(sh, sua);
   if (!kq.loi.length || !kq.vg) goi_(sh, kq, '');
 }
 
-function goi_(sh, kq, dau) {
+/** tuChon: chỉ dọn các ô để trọng tài chọn người, không gọi ai. */
+function goi_(sh, kq, dau, tuChon) {
   var t = kq.t, ds = kq.ds, dung = dsVong_().filter(function (v) { return v.ten && v.vien > 0; });
   if (!dung.length || !ds.length) { nhanTin_(sh, '⚠ Chưa có vòng ở CÀI ĐẶT hoặc chưa có VĐV ở ĐĂNG KÝ.'); return; }
   var ban = dangChamNoiKhac_(sh), dangMo = {};
@@ -282,19 +283,29 @@ function goi_(sh, kq, dau) {
     nhanTin_(sh, dau + (khac ? 'Những người còn lại đang được chấm ở sheet khác.' : '🏁 Đã chấm hết các vòng. Xem sheet KẾT QUẢ.'));
     return;
   }
+  if (tuChon) {
+    nhoLuot_(sh, t);
+    if (vg.ten !== t.tenVong) sh.getRange(2, 2).setValue(vg.ten);
+    anVienThua_(sh, vg);
+    for (var j = 0; j < t.so; j++) dat_(sh, j, null, vg);
+    nhanTin_(sh, dau + (vg.ten !== t.tenVong ? 'Sang ' + vg.ten + '. ' : '') + 'Chọn VĐV bắn tiếp. Chưa bắn: ' + con.map(function (v) { return v.ten; }).join(', ') + '.');
+    return;
+  }
   // người đang mở dở chỉ gọi lại khi không còn ai khác
   var moiTinh = con.filter(function (v) { return !dangMo[v.stt + '|' + vg.ten]; });
   if (moiTinh.length) con = moiTinh;
   capSoO_(sh);
   var soO = soHien_(sh), soGoi = Math.min(soO, soMoiLuot_());
-  // xen kẽ team: ưu tiên team chưa có người trong lượt, rồi team còn nhiều người chờ nhất
+  // xen kẽ team: ưu tiên team chưa có người trong lượt, rồi team còn nhiều người chờ nhất; trong team thì ngẫu nhiên hoặc theo danh sách
+  var ngauNhien = cachGoi_() !== 2;
+  if (ngauNhien) con.forEach(function (v) { v.so = Math.random(); });
   var chon = [];
   while (chon.length < soGoi && con.length) {
     var dem = {}, daGoi = {}, tot = null;
     con.forEach(function (v) { dem[v.team] = (dem[v.team] || 0) + 1; });
     chon.forEach(function (v) { daGoi[v.team] = (daGoi[v.team] || 0) + 1; });
     con.forEach(function (v) {
-      var d = dem[v.team] - 1000 * (daGoi[v.team] || 0);
+      var d = dem[v.team] - 1000 * (daGoi[v.team] || 0) + (ngauNhien ? v.so * 0.9 : 0);
       if (!tot || d > tot.d) tot = { v: v, d: d };
     });
     chon.push(tot.v);
@@ -419,13 +430,20 @@ function keoMoi_(caVdv) {
 }
 /** Ô "Làm kèo mới" ở CÀI ĐẶT (B18): chọn trong danh sách là xóa, dùng được cả trên điện thoại. */
 var KEO_MOI = ['Xóa điểm, giữ VĐV', 'Xóa cả VĐV và điểm'];
-function oKeoMoi_() {
-  var cd = ss_().getSheetByName(SH_CD), o = cd.getRange(18, 2);
-  if (chu_(cd.getRange(18, 1).getValue()) === 'Làm kèo mới') return;
-  cd.getRange(18, 1).setValue('Làm kèo mới').setFontFamily('Arial').setFontSize(10).setFontWeight('bold');
-  o.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(KEO_MOI, true).setAllowInvalid(false)
-    .setHelpText('Chọn là xóa ngay. Muốn giữ kèo cũ thì tạo bản sao trước.').build());
-  o.setBackground('#FFF2CC').setFontFamily('Arial').setFontSize(10);
+/** Ô "Cách gọi VĐV" ở CÀI ĐẶT (B15): sau LƯU ĐIỂM thì chờ trọng tài chọn người, hay máy gọi. */
+var CACH_GOI = ['Tự chọn', 'Gọi ngẫu nhiên', 'Gọi theo danh sách'];
+function cachGoi_() { return Math.max(0, CACH_GOI.indexOf(chu_(ss_().getSheetByName(SH_CD).getRange(15, 2).getValue()))); }
+/** Các ô chọn ở CÀI ĐẶT do mã này tạo thêm. */
+function oThem_() {
+  oChon_(15, 'Cách gọi VĐV', CACH_GOI, 'Tự chọn: chốt lượt xong thì trọng tài chọn người bắn tiếp.', CACH_GOI[0]);
+  oChon_(18, 'Làm kèo mới', KEO_MOI, 'Chọn là xóa ngay. Muốn giữ kèo cũ thì tạo bản sao trước.', '');
+}
+function oChon_(dong, ten, ds, giup, macDinh) {
+  var cd = ss_().getSheetByName(SH_CD);
+  if (chu_(cd.getRange(dong, 1).getValue()) === ten) return;
+  cd.getRange(dong, 1).setValue(ten).setFontFamily('Arial').setFontSize(10).setFontWeight('bold');
+  cd.getRange(dong, 2).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(ds, true).setAllowInvalid(false).setHelpText(giup).build())
+    .setValue(macDinh).setBackground('#FFF2CC').setFontFamily('Arial').setFontSize(10).setFontWeight('bold');
 }
 function xoaKeo_(caVdv) {
   var dk = ss_().getSheetByName(SH_DK), vong = docVong_(dsVong_().map(function (v) { return v.ten; }).filter(String)[0]);
@@ -437,7 +455,7 @@ function xoaKeo_(caVdv) {
     for (var k = 0, n = soHien_(sh); k < n; k++) dat_(sh, k, null, null);
     if (vong) { sh.getRange(2, 2).setValue(vong.ten); anVienThua_(sh, vong); }
     sh.getRange(10, COT_NHO, 1, 2).clearContent();
-    nhanTin_(sh, 'Kèo mới. Tích ô bên trái GỌI TIẾP để bắt đầu.');
+    nhanTin_(sh, 'Kèo mới. Chọn tên VĐV, hoặc tích GỌI TIẾP để máy gọi.');
   });
   ss_().getSheetByName(SH_CD).getRange(19, 1).setValue('✓ Đã xóa ' + (caVdv ? 'VĐV và điểm' : 'điểm') + ' lúc ' +
     Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'HH:mm dd/MM') + '.').setFontFamily('Arial').setFontSize(10).setFontColor('#006100');
@@ -538,7 +556,7 @@ function chamDiem(id, khoa, may, mo, ghi) {
   var team = tenTeam_(), kq = ss_().getSheetByName(SH_KQ).getRange(1, 1, 5 + SO_TEAM, 4).getDisplayValues();
   return JSON.stringify({
     ten: kq[0][0], tt: kq[2][0], loi: loi, ban: ban,
-    moi: Math.max(1, Math.min(SO_O, Number(ss_().getSheetByName(SH_CD).getRange(7, 2).getValue()) || 2)),
+    moi: soMoiLuot_(), goi: cachGoi_(),
     team: kq.slice(5).filter(function (r) { return r[1]; }).map(function (r) { return { ten: r[1], diem: r[3], m: team.indexOf(chu_(r[1])) }; }),
     vong: dsVong_().filter(function (v) { return v.ten && v.vien > 0; }),
     vdv: dsVdv_().map(function (v) { return { stt: v.stt, ten: v.ten, team: v.team, m: team.indexOf(v.team), d: v.d }; }),
@@ -606,12 +624,12 @@ var TRANG_CHAM = [
   ".vien button{height:62px;border-radius:10px;border:2px solid #9aa5b8;background:#fff;font-size:30px;font-weight:bold;color:#9aa5b8;position:relative;padding:0;user-select:none;-webkit-user-select:none}",
   ".vien button i{position:absolute;left:6px;top:3px;font:bold 12px Arial;color:inherit}",
   ".vien button.v{background:#00a04a;border-color:#00803c;color:#fff}.vien button.x{background:#d92d3a;border-color:#a81c28;color:#fff}",
-  ".con{font-size:13px;margin-top:6px;color:#333}",
+  ".con{font-size:13px;margin-top:6px;color:#333}.bo{flex:0 0 42px;height:42px;border:1px solid #1F3864;border-radius:8px;background:#fff;color:#1F3864;font-size:20px;font-weight:bold;padding:0}#cho{margin-bottom:10px}#cho p{font-size:14px;font-weight:bold;margin:0 0 8px}#cho div{display:flex;flex-wrap:wrap;gap:8px}#cho button{min-height:50px;border:2px solid #1F3864;border-radius:10px;padding:8px 14px;font-size:17px;font-weight:bold;color:#111}#cho .ngau{background:#1F3864;color:#fff}",
   "footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ccc;padding:8px 10px;display:flex;gap:8px;justify-content:center}",
   "footer button{height:54px;border:0;border-radius:10px;font-size:16px;font-weight:bold;color:#fff;background:#7f7f7f;flex:1;max-width:220px}#chot{background:#00a04a;flex:2;max-width:440px}",
   "#solo table{width:100%;border-collapse:collapse;background:#fff}#solo td,#solo th{border:1px solid #bbb;padding:6px;text-align:center;font-size:14px}#solo input{width:52px;font-size:18px;text-align:center;padding:8px 2px}",
   "</style></head><body><header><div id=\"tiso\"></div><div id=\"tt\">Đang tải…</div><div id=\"luu\" class=\"cho\"></div></header>",
-  "<main><select id=\"vong\"></select><div id=\"tin\"></div><div id=\"ds\"></div><div id=\"solo\"></div></main>",
+  "<main><select id=\"vong\"></select><div id=\"tin\"></div><div id=\"cho\"></div><div id=\"ds\"></div><div id=\"solo\"></div></main>",
   "<footer><button id=\"lui\">Lượt trước</button><button id=\"chot\">LƯU ĐIỂM, gọi tiếp</button></footer><script>",
   "var Q=__Q__,M=__MAU__,V=\"●\",X=\"○\",T=\"·\";",
   "var D=null,kyCu=\"\",moiLai=[],vi=0,o=[],truoc=null,cho={},dangGui=false,loiMang=0,hen=null,baoMo=false,may=nho(\"may\")||Math.random().toString(36).slice(2);nho(\"may\",may);",
@@ -638,24 +656,24 @@ var TRANG_CHAM = [
   "loiMang=0;g.forEach(function(x){var k=x.stt+\"|\"+x.v;if(cho[k]&&cho[k].n===x.n)delete cho[k];});nho(\"cho\",JSON.stringify(cho));",
   "var cu=D;D=JSON.parse(j);if(!cu)batDau();ve();if(D.loi.length)tin(\"⚠ \"+D.loi.join(\" \"));else{var tr=o.filter(function(x){return D.ban.indexOf(x)>=0;}).map(vdv).filter(Boolean);if(tr.length)tin(\"⚠ Máy khác cũng đang mở \"+tr.map(function(v){return v.ten;}).join(\", \")+\". Chỉ một máy chấm người này, máy kia chọn VĐV khác.\");}baoLuu();clearTimeout(hen);hen=setTimeout(gui,soCho()||baoMo?200:12000);}",
   "google.script.run.withSuccessHandler(function(j){ket(null,j);}).withFailureHandler(function(e){ket(e);}).chamDiem(Q.id,Q.k,may,o,g);}",
-  "function batDau(){var m=null;try{m=JSON.parse(nho(\"mo\")||\"null\");}catch(e){}if(m&&D.vong.some(function(v){return v.i===m.vi;})){vi=m.vi;o=m.o.filter(vdv);}else if(D.vong.length)vi=D.vong[0].i;if(!o.length)goi(\"\");}",
+  "function batDau(){var m=null;try{m=JSON.parse(nho(\"mo\")||\"null\");}catch(e){}if(m&&D.vong.some(function(v){return v.i===m.vi;})){vi=m.vi;o=m.o.filter(vdv);}else if(D.vong.length)vi=D.vong[0].i;if(!o.length){if(D.goi)goi(\"\");else tin(\"Chạm tên VĐV lên bắn.\");}}",
   "function luuMo(){nho(\"mo\",JSON.stringify({vi:vi,o:o}));baoMo=true;if(!dangGui&&!loiMang){clearTimeout(hen);hen=setTimeout(gui,150);}}",
-  "function goi(dau){if(!D.vong.length||!D.vdv.length){tin(\"Chưa có vòng ở CÀI ĐẶT hoặc chưa có VĐV ở ĐĂNG KÝ.\");return;}",
+  "function goi(dau,tuChon){if(!D.vong.length||!D.vdv.length){tin(\"Chưa có vòng ở CÀI ĐẶT hoặc chưa có VĐV ở ĐĂNG KÝ.\");return;}",
   "var p=0,g,con=[],cu=vi;D.vong.forEach(function(v,i){if(v.i===vi)p=i;});",
   "for(var q=0;q<D.vong.length&&!con.length;q++){g=D.vong[(p+q)%D.vong.length];con=D.vdv.filter(function(v){return!du(v,g)&&D.ban.indexOf(v.stt)<0;});}",
   "if(!con.length){var ai=D.vdv.some(function(v){return D.vong.some(function(x){return!du(v,x);});});tin(dau+(ai?\"Những người còn lại đang được chấm ở máy khác.\":\"Đã chấm hết các vòng.\"));return;}",
-  "var moi=con.filter(function(v){return g.i!==cu||o.indexOf(v.stt)<0;});if(moi.length)con=moi;var c=[];",
+  "if(tuChon){if(o.length)truoc={vi:cu,o:o.slice()};vi=g.i;o=[];luuMo();ve();window.scrollTo(0,0);tin(dau+(g.i!==cu?\"Sang \"+g.ten+\". \":\"\")+\"Chọn VĐV bắn tiếp.\");return;}var moi=con.filter(function(v){return g.i!==cu||o.indexOf(v.stt)<0;});if(moi.length)con=moi;var c=[],nn=D.goi!==2,so={};con.forEach(function(v){so[v.stt]=nn?Math.random()*0.9:0;});",
   "while(c.length<D.moi&&con.length){var n={},d={},t=null;con.forEach(function(v){n[v.team]=(n[v.team]||0)+1;});c.forEach(function(v){d[v.team]=(d[v.team]||0)+1;});",
-  "con.forEach(function(v){var x=n[v.team]-1000*(d[v.team]||0);if(!t||x>t.x)t={v:v,x:x};});c.push(t.v);con=con.filter(function(v){return v!==t.v;});}",
+  "con.forEach(function(v){var x=n[v.team]-1000*(d[v.team]||0)+so[v.stt];if(!t||x>t.x)t={v:v,x:x};});c.push(t.v);con=con.filter(function(v){return v!==t.v;});}",
   "if(o.length)truoc={vi:cu,o:o.slice()};vi=g.i;o=c.map(function(v){return v.stt;});luuMo();ve();window.scrollTo(0,0);tin(dau+(g.i!==cu?\"Sang \"+g.ten+\". \":\"\")+\"Mời \"+c.map(function(v){return v.ten;}).join(\", \")+\".\");}",
-  "function ve(ep){veDau();var a=document.activeElement,ky=JSON.stringify([vi,o,D.vong,D.moi,D.vdv.map(function(v){return[v.stt,v.ten,v.team,v.m];}),D.solo,/SOLO/.test(D.tt)]);if(ky===kyCu){moiLai.forEach(function(f){f();});return;}if(!ep&&a&&/^(SELECT|INPUT)$/.test(a.tagName)){moiLai.forEach(function(f){f();});return;}kyCu=ky;moiLai=[];",
+  "function ve(ep){veDau();var a=document.activeElement,ky=JSON.stringify([vi,o,D.vong,D.moi,D.goi,D.vdv.map(function(v){return[v.stt,v.ten,v.team,v.m];}),D.solo,/SOLO/.test(D.tt)]);if(ky===kyCu){moiLai.forEach(function(f){f();});return;}if(!ep&&a&&/^(SELECT|INPUT)$/.test(a.tagName)){moiLai.forEach(function(f){f();});return;}kyCu=ky;moiLai=[];",
   "var s=$(\"vong\"),g=vong();s.innerHTML=\"\";D.vong.forEach(function(v){var p=el(\"option\",\"\",v.ten+\" (\"+v.vien+\" viên × \"+v.diem+\" điểm)\");p.value=v.i;s.appendChild(p);});if(!g)return;vi=g.i;s.value=vi;",
-  "var t=o.filter(vdv);if(t.length!==o.length){o=t;kyCu=\"\";}var ds=$(\"ds\");ds.innerHTML=\"\";var n=Math.max(o.length,Math.min(D.moi,D.vdv.length));for(var k=0;k<n;k++)ds.appendChild(the(k,g));veSolo();}",
-  "function veDau(){$(\"tt\").textContent=D.tt;var t=$(\"tiso\");t.innerHTML=\"\";D.team.forEach(function(x){var e=el(\"span\");e.style.background=M[x.m]||\"#fff\";e.appendChild(document.createTextNode(x.ten+\" \"));e.appendChild(el(\"b\",\"\",x.diem));t.appendChild(e);});}",
+  "var t=o.filter(vdv);if(t.length!==o.length){o=t;kyCu=\"\";}var ds=$(\"ds\");ds.innerHTML=\"\";var n=Math.max(o.length,Math.min(D.moi,D.vdv.length));for(var k=0;k<n;k++)ds.appendChild(the(k,g));$(\"chot\").textContent=D.goi?\"LƯU ĐIỂM, gọi tiếp\":\"LƯU ĐIỂM\";veCho();moiLai.push(veCho);veSolo();}",
+  "function veCho(){var z=$(\"cho\"),g=vong();z.innerHTML=\"\";if(o.length>=D.moi)return;var c=D.vdv.filter(function(v){return o.indexOf(v.stt)<0&&D.ban.indexOf(v.stt)<0&&!du(v,g);});if(!c.length)return;z.appendChild(el(\"p\",\"\",\"Chưa bắn \"+g.ten+\", chạm tên để chấm:\"));var b=el(\"div\");c.forEach(function(v){var n=el(\"button\",\"\",v.ten);n.type=\"button\";n.style.background=M[v.m]||\"#fff\";n.onclick=function(){if(o.length>=D.moi||o.indexOf(v.stt)>=0)return;o.push(v.stt);luuMo();tin(\"\");ve(true);};b.appendChild(n);});if(!o.length){var r=el(\"button\",\"ngau\",\"Máy gọi giúp\");r.type=\"button\";r.onclick=function(){goi(\"\");};b.appendChild(r);}z.appendChild(b);}function veDau(){$(\"tt\").textContent=D.tt;var t=$(\"tiso\");t.innerHTML=\"\";D.team.forEach(function(x){var e=el(\"span\");e.style.background=M[x.m]||\"#fff\";e.appendChild(document.createTextNode(x.ten+\" \"));e.appendChild(el(\"b\",\"\",x.diem));t.appendChild(e);});}",
   "function the(k,g){var v=vdv(o[k]),c=el(\"div\",\"the\");c.style.background=v?M[v.m]||\"#fff\":\"#fff\";var d=el(\"div\",\"dau\"),s=el(\"select\");s.setAttribute(\"aria-label\",\"Chọn VĐV\");",
   "var op=[],p=el(\"option\",\"\",\"Chọn VĐV…\");p.value=\"\";s.appendChild(p);D.vdv.forEach(function(x){if(o.indexOf(x.stt)>=0&&x!==v)return;var q=el(\"option\");q.value=x.stt;s.appendChild(q);op.push([q,x.stt]);});function nhan(){op.forEach(function(p){var x=vdv(p[1]),t=x?x.stt+\". \"+x.ten+(x.team?\" (\"+x.team+\")\":\"\")+(du(x,g)?\" ✓\":D.ban.indexOf(x.stt)>=0?\" (máy khác đang chấm)\":\"\"):\"\";if(p[0].textContent!==t)p[0].textContent=t;});}nhan();moiLai.push(nhan);s.value=v?v.stt:\"\";",
   "s.onchange=function(){if(s.value)o[k]=Number(s.value);else o.splice(k,1);o=o.filter(Boolean);luuMo();tin(\"\");s.blur();ve(true);};",
-  "var diem=el(\"div\",\"diem\");d.appendChild(s);d.appendChild(diem);c.appendChild(d);if(!v)return c;",
+  "var diem=el(\"div\",\"diem\");d.appendChild(s);if(v){var bo=el(\"button\",\"bo\",\"✕\");bo.type=\"button\";bo.setAttribute(\"aria-label\",\"Đổi VĐV khác thay \"+v.ten);bo.onclick=function(){o.splice(o.indexOf(v.stt),1);luuMo();tin(\"Chọn VĐV khác. Điểm đã chấm của \"+v.ten+\" vẫn được giữ.\");ve(true);};d.appendChild(bo);}d.appendChild(diem);c.appendChild(d);if(!v)return c;",
   "var b=el(\"div\",\"vien\"),con=el(\"div\",\"con\"),nut=[];",
   "function hien(){v=vdv(v.stt)||v;var x=chuoi(v,g);nut.forEach(function(n,i){var h=x.charAt(i);n.className=h===V?\"v\":h===X?\"x\":\"\";n.lastChild.nodeValue=h===V?\"V\":h===X?\"X\":\"\";n.setAttribute(\"aria-label\",\"Viên \"+(i+1)+\": \"+(h===V?\"trúng\":h===X?\"trượt\":\"chưa bắn\"));});",
   "diem.textContent=dem(x,V)*g.diem;var c0=dem(x,T);con.textContent=dem(x,V)+\" trúng, \"+dem(x,X)+\" trượt\"+(c0?\", còn \"+c0+\" viên\":\", đủ viên\");}",
@@ -669,7 +687,7 @@ var TRANG_CHAM = [
   "$(\"vong\").onchange=function(){vi=Number(this.value);luuMo();tin(\"\");this.blur();ve(true);};",
   "$(\"chot\").onclick=function(){if(!D)return;var g=vong(),l=o.map(vdv).filter(Boolean),c=l.filter(function(v){return!du(v,g);});",
   "if(c.length){tin(\"⚠ Chưa chốt: \"+c.map(function(v){return v.ten+\" còn \"+dem(chuoi(v,g),T)+\" viên\";}).join(\", \")+\". Các viên đã chấm vẫn được lưu.\");window.scrollTo(0,0);return;}",
-  "gui();goi(l.length?\"✓ \"+l.map(function(v){return v.ten+\" \"+dem(chuoi(v,g),V)*g.diem+\"đ\";}).join(\", \")+\". \":\"\");};",
+  "gui();goi(l.length?\"✓ \"+l.map(function(v){return v.ten+\" \"+dem(chuoi(v,g),V)*g.diem+\"đ\";}).join(\", \")+\". \":\"\",!D.goi);};",
   "$(\"lui\").onclick=function(){if(!D)return;if(!truoc){tin(\"Chưa có lượt trước.\");return;}var t=truoc;truoc={vi:vi,o:o.slice()};vi=t.vi;o=t.o;luuMo();ve();tin(\"Mở lại lượt trước. Chạm lại là lưu ngay.\");};",
   "window.addEventListener(\"online\",function(){gui();});",
   "window.addEventListener(\"beforeunload\",function(e){if(soCho()){e.preventDefault();e.returnValue=\"\";}});",
