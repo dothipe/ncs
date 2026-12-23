@@ -985,7 +985,11 @@ function onEdit(ev) {
     khoa_(function () { ghiTuNhapDiem_(sh, chup); }, true);
     return;
   }
-  if (ten === SH_XH) { if (c === 2 && r <= 2) veXepHang_(); return; }
+  if (ten === SH_XH) {
+    if (c === 2 && r === 2) sh.getRange(3, 2).setValue(XH_TAT_CA);
+    if (c === 2 && r <= 3) veXepHang_();
+    return;
+  }
   if (ten === SH_CD) { // đổi luật (số đi tiếp, solo...) thì tính lại ngay
     khoa_(function () { docCaiDat_().forEach(function (e) { tinhNoiDungSheet_(e.name, true); }); });
     return;
@@ -1198,20 +1202,43 @@ function capNhatCotTinhNhap_(s, t, r) {
   s.getRange(DONG_DAU_NHAP, COT_NHAP + bc.nhap.length, n, bc.tinh.length).setValues(out);
 }
 
+var XH_TAT_CA = 'TẤT CẢ';
+
 function veXepHang_() {
   var s = ss_().getSheetByName(SH_XH);
   if (!s) return;
   var ten = chuanTen_(s.getRange(2, 2).getValue());
   var t = tinhNoiDungSheet_(ten, false);
   if (s.getLastRow() >= 4) s.getRange(4, 1, s.getLastRow() - 3, Math.max(s.getLastColumn(), 8)).clear();
+  s.getRange(3, 4).clearContent();
+  s.setConditionalFormatRules([]);
   s.getRange(1, 1).setValue('BẢNG XẾP HẠNG').setFontSize(14).setFontWeight('bold').setFontColor(MAU_DAU);
   if (!t) { s.getRange(2, 4).setValue('Chưa có sheet nội dung này (chạy menu 5).'); return; }
-  var x = bangXepHang_(t);
+  // ô chọn vòng: TẤT CẢ hoặc tên từng vòng của nội dung đang chọn
+  var tenVong = t.e.rounds.map(function (v) { return v.name; });
+  s.getRange(3, 1).setValue('Vòng:').setFontWeight('bold');
+  var o = s.getRange(3, 2);
+  o.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([XH_TAT_CA].concat(tenVong), true).build())
+    .setBackground(MAU_NHAP).setFontWeight('bold');
+  var chonV = chuanTen_(o.getValue());
+  var r = tenVong.indexOf(chonV);
+  if (r < 0 && chonV !== XH_TAT_CA) o.setValue(XH_TAT_CA);
   s.getRange(2, 4).setValue(tenGiai_());
+  var x = r < 0 ? bangXepHang_(t) : bangVong_(t, r);
+  if (r >= 0) s.getRange(3, 4).setValue(tenVong[r] + ': ' + t.ket.vong[r].tomTat).setFontColor('#555555');
   tieuDe_(s.getRange(4, 1, 1, x.hdr.length).setValues([x.hdr]));
   if (x.rows.length) {
     s.getRange(5, 1, x.rows.length, x.hdr.length).setValues(x.rows).setBorder(true, true, true, true, true, true);
     s.getRange(5, 1, x.rows.length, 2).setHorizontalAlignment('center').setFontWeight('bold');
+    if (r >= 0) {
+      s.getRange(5, 5, x.rows.length, x.hdr.length - 4).setHorizontalAlignment('center');
+      var kqR = s.getRange(5, x.hdr.length, x.rows.length, 1);
+      s.setConditionalFormatRules([[KQ_DI_TIEP, '#C6EFCE', '#006100'], [KQ_LOAI, '#FFC7CE', '#9C0006'],
+        [KQ_CAN_SOLO, '#FFEB9C', '#9C5700'], [KQ_SOLO_LAI, '#FFEB9C', '#9C5700']].map(function (m) {
+        return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(m[0]).setBackground(m[1]).setFontColor(m[2])
+          .setBold(true).setRanges([kqR]).build();
+      }));
+    }
   }
   s.setColumnWidth(3, 200); s.setColumnWidth(4, 190);
 }
