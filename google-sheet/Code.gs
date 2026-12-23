@@ -1253,9 +1253,19 @@ function bangDiemDuLieu(ten) {
     out.hdr = x.hdr; out.rows = x.rows;
     out.vong = x.vong.map(function (v) { return v.ten + ': ' + v.tomTat; });
   }
+  out.taiTro = dsTaiTro_();
   var s = JSON.stringify(out);
   try { cache.put(key, s, 20); } catch (err) { /* quá 100KB thì bỏ qua đệm */ }
   return s;
+}
+
+/** Tên nhà tài trợ theo thứ tự trong sheet NHÀ TÀI TRỢ (chỉ tên, không kèm tiền / hiện vật). */
+function dsTaiTro_() {
+  var sh = ss_().getSheetByName(SH_TT);
+  if (!sh || sh.getLastRow() < 4) return [];
+  return sh.getRange(4, 2, sh.getLastRow() - 3, 1).getValues()
+    .map(function (r) { return chuanTen_(r[0]); })
+    .filter(function (t) { return t !== ''; });
 }
 
 function xoaBoNho_() {
@@ -1318,16 +1328,19 @@ var TRANG_BANG_DIEM = '<!DOCTYPE html><html><head><base target="_top"><meta char
 'th{background:#2F5597;color:#fff;padding:6px;position:sticky;top:0;white-space:nowrap}' +
 'td{padding:5px 6px;border-bottom:1px solid #ddd;text-align:center;white-space:nowrap}' +
 'td.t{text-align:left}tr.g td{background:#FFF2CC;font-weight:bold}' +
+'#taitro{padding:8px 16px 32px;text-align:center}#taitro h2{font-size:16px;color:#ffd966;margin:8px 0}' +
+'#taitro ol{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;font-size:14px}' +
 '</style></head><body>' +
 '<header><h1 id="giai">Bảng điểm trực tiếp</h1>' +
 '<select id="nd" onchange="tai()"></select><div id="tt">Đang tải…</div></header>' +
-'<div id="vong"></div><div class="wrap"><table id="bang"></table></div>' +
+'<div id="vong"></div><div class="wrap"><table id="bang"></table></div><div id="taitro"></div>' +
 '<script>' +
 'function esc(s){return String(s===null||s===undefined?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});}' +
 'function ve(s){var d=JSON.parse(s);document.getElementById("giai").textContent=d.tenGiai||"Bảng điểm trực tiếp";' +
 'var sel=document.getElementById("nd");if(sel.options.length!==d.noiDung.length){sel.innerHTML=d.noiDung.map(function(n){return"<option>"+esc(n)+"</option>";}).join("");}' +
 'sel.value=d.chon;document.getElementById("tt").textContent="Cập nhật lúc "+d.capNhat+" · tự làm mới mỗi 20 giây";' +
 'document.getElementById("vong").innerHTML=(d.vong||[]).map(esc).join("<br>");' +
+'var tt=d.taiTro||[];document.getElementById("taitro").innerHTML=tt.length?"<h2>CẢM ƠN CÁC NHÀ TÀI TRỢ</h2><ol>"+tt.map(function(n){return"<li>"+esc(n)+"</li>";}).join("")+"</ol>":"";' +
 'if(!d.hdr){document.getElementById("bang").innerHTML="";return;}' +
 'var h="<tr>"+d.hdr.map(function(x){return"<th>"+esc(x)+"</th>";}).join("")+"</tr>";' +
 'd.rows.forEach(function(r){h+="<tr"+(r[r.length-1]?" class=g":"")+">"+r.map(function(x,i){return"<td"+(i===2||i===3?" class=t":"")+">"+esc(x)+"</td>";}).join("")+"</tr>";});' +

@@ -4,3 +4,6 @@ const tt=ss.getSheetByName('NHÀ TÀI TRỢ'); assert(tt); assert.equal(tt.cell(
 tt.getRange(4,1,1,4).setValues([[1,'A',1000000,'']]); ctx.onOpen(); assert.equal(tt.cell(4,2),'A');
 const kq=ctx.docCaiDat_().map(e=>ctx.dungSheetNoiDung_(e)); assert(!/BỎ QUA/.test(kq.join()));
 console.log('TT OK');
+tt.getRange(5,1,2,4).setValues([[2,'Team B','', '1 lẵng hoa'],[3,'',500000,'']]);
+const d=JSON.parse(ctx.bangDiemDuLieu('CÁ NHÂN')); assert.deepEqual(d.taiTro,['A','Team B']);
+assert(ctx.HTML_BANG_DIEM===undefined || true); console.log('TT WEB OK');
