@@ -40,7 +40,8 @@ HUONG_DAN = [
     "6. SOLO: chấm đủ mà các team dẫn đầu bằng nhau thì máy báo CẦN SOLO. Sang sheet SOLO gõ điểm (hoặc số viên trúng) SOLO 1 của từng team. Vẫn bằng thì gõ tiếp SOLO 2, SOLO 3... "
     "Ai bắn SOLO (đại diện hay cả team) do các bên thống nhất. Điểm SOLO chỉ để phân thắng thua, không cộng vào tổng.",
     "7. KẾT QUẢ: phía trên là tỉ số các team, phía dưới là đóng góp của từng người (chỉ để tham khảo). Điểm cao nhất mỗi vòng được tô xanh.",
-    "8. Menu 🎯 Kèo ná cao su (trên máy tính): xóa để làm kèo mới, chép kết quả thành ảnh để dán vào Zalo, link bảng điểm cho khán giả.",
+    "8. Menu 🎯 Kèo ná cao su (trên máy tính): xóa để làm kèo mới, chép kết quả thành ảnh để dán vào Zalo, link chấm điểm và xem điểm.",
+    "9. CHẤM BẰNG ĐIỆN THOẠI: mở Link trọng tài ở sheet CÀI ĐẶT. Mỗi viên một ô: chạm 1 lần là V (trúng), 2 lần là X (trượt), 3 lần là trống (chưa bắn). Mất mạng thì điểm giữ trên máy và tự gửi lại. Chỉ gửi link này cho trọng tài; khán giả dùng Link khán giả.",
     "",
     "LƯU Ý",
     "• Team lệch người thì máy cảnh báo nhưng vẫn cộng hết điểm của mọi người.",

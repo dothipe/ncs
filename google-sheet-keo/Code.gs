@@ -18,7 +18,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('🎯 Kèo ná cao su')
     .addItem('Chép KẾT QUẢ thành ảnh (dán vào Zalo)', 'chepAnhKetQua')
     .addItem('Chép vùng đang chọn thành ảnh', 'chepAnhVungChon')
-    .addItem('Link bảng điểm trực tiếp (cho khán giả)', 'hienLinkBangDiem')
+    .addItem('Link chấm điểm (trọng tài) và xem điểm (khán giả)', 'hienLinkBangDiem')
     .addSeparator()
     .addItem('Kèo mới: xóa điểm, giữ VĐV', 'xoaDiem')
     .addItem('Kèo mới: xóa cả VĐV và điểm', 'xoaHet')
@@ -26,10 +26,13 @@ function onOpen() {
   if (typeof dungMau_ === 'function') dungMau_(); // file trống: tự dựng các sheet (DungMau.gs)
   try {
     ss_().getSheets().forEach(function (sh) { if (laSheetCham_(sh)) chuanBiOTich_(sh); });
+    capNhatVong_(null);
+    lienKet_();
   } catch (e) { /* đang mở chỉ xem */ }
 }
 
-function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+var SS_MO = null; // trang web mở một file kèo khác thì đặt vào đây
+function ss_() { return SS_MO || SpreadsheetApp.getActiveSpreadsheet(); }
 function chu_(v) { return String(v === null || v === undefined ? '' : v).trim(); }
 function baoLoi_(m) { var ui = SpreadsheetApp.getUi(); ui.alert('Kèo ná cao su', m, ui.ButtonSet.OK); }
 /** NHẬP ĐIỂM và các bản nhân bản của nó (mỗi trọng tài một sheet). */
@@ -110,6 +113,7 @@ function dat_(sh, k, v, vg) {
 function onEdit(ev) {
   if (!ev || !ev.range) return;
   var rg = ev.range, sh = rg.getSheet();
+  if (sh.getName() === SH_CD) { capNhatVong_(ev); lienKet_(); return; }
   if (!laSheetCham_(sh)) return;
   var r = rg.getRow(), c = rg.getColumn(), r1 = r + rg.getNumRows() - 1, c1 = c + rg.getNumColumns() - 1, cuoi = 1 + 2 * SO_O, sua = null;
   if (r1 >= DONG_VIEN && c1 >= 2 && c <= cuoi) {
@@ -283,6 +287,41 @@ function luotTruoc_(sh, sua) {
   nhanTin_(sh, 'Mở lại lượt trước, ' + vg.ten + '. Tích lại là lưu ngay.');
 }
 
+/**
+ * CÀI ĐẶT vừa đổi: các sheet NHẬP ĐIỂM hiện lại đúng số viên, đổi tên vòng thì tên đang chọn đổi theo.
+ * Tăng số viên thì các lượt đã chấm giữ nguyên và báo còn viên chưa chấm. Giảm số viên không xóa viên nào đã chấm.
+ */
+function capNhatVong_(ev) {
+  var vongs = dsVong_(), rg = ev && ev.range, i = rg ? rg.getRow() - CD_DONG : -1;
+  var tenCu = rg && rg.getColumn() === 5 && rg.getNumRows() === 1 && rg.getNumColumns() === 1 && vongs[i] ? chu_(ev.oldValue) : '';
+  ss_().getSheets().forEach(function (sh) {
+    if (!laSheetCham_(sh)) return;
+    var ten = chu_(sh.getRange(2, 2).getValue()), vg = vongs.filter(function (v) { return v.ten && v.ten === ten; })[0];
+    if (tenCu && tenCu === ten && !vg && vongs[i].ten) {
+      vg = vongs[i];
+      sh.getRange(2, 2).setValue(vg.ten);
+      var nho = sh.getRange(DONG_TEN, COT_NHO + 1, SO_O, 1);
+      nho.setValues(nho.getValues().map(function (r) { return [chu_(r[0]) === tenCu ? vg.ten : r[0]]; }));
+    }
+    if (!vg && !sh.getRange(DONG_TEN, COT_NHO, SO_O, 1).getValues().some(function (r) { return r[0]; })) {
+      vg = vongs.filter(function (v) { return v.ten; })[0]; // vòng đang chọn đã bị xóa
+      if (vg) sh.getRange(2, 2).setValue(vg.ten);
+    }
+    anVienThua_(sh, vg);
+  });
+  // lượt đã chấm ngắn hơn số viên mới thì thêm viên chưa bắn; dài hơn mà phần thừa chưa bắn thì cắt
+  var o = ss_().getSheetByName(SH_DK).getRange(DK_DONG, DK_CHI_TIET, SO_VDV, SO_VONG), gt = o.getValues();
+  gt.forEach(function (r, d) {
+    vongs.forEach(function (v) {
+      var cu = chu_(r[v.i]), moi = cu;
+      if (!cu || !v.ten || v.vien < 1) return;
+      while (moi.length < v.vien) moi += CHUA;
+      while (moi.length > v.vien && moi.charAt(moi.length - 1) === CHUA) moi = moi.slice(0, -1);
+      if (moi !== cu) o.getCell(d + 1, v.i + 1).setValue(moi);
+    });
+  });
+}
+
 function doiVong_(sh) {
   var t = docSheetCham_(sh), ds = dsVdv_(), vg = docVong_(t.tenVong);
   var cu = t.o.filter(function (x) { return x.stt; })[0];
@@ -340,45 +379,239 @@ function keoMoi_(caVdv) {
   });
 }
 
-// ------------------------------------------------------------------ BẢNG ĐIỂM CHO KHÁN GIẢ (chỉ xem)
-/** Bật: Triển khai > Tùy chọn triển khai mới > Ứng dụng web; Thực thi: Tôi; Truy cập: Bất kỳ ai. */
-function doGet() {
-  try { // nhớ link của chính file này (bản sao có mã script khác nên không dùng nhầm)
-    var url = ScriptApp.getService().getUrl();
-    if (url) ss_().getSheetByName(SH_CD).getRange(1, 1).setNote(ScriptApp.getScriptId() + '|' + url);
-  } catch (e) { /* không sao */ }
-  return HtmlService.createHtmlOutput(TRANG_KEO).setTitle('Bảng điểm kèo ná cao su')
+// ------------------------------------------------------------------ TRANG WEB: CHẤM ĐIỂM (trọng tài) VÀ XEM (khán giả)
+/**
+ * Chỉ triển khai MỘT lần, trong file mẫu: Triển khai > Ứng dụng web; Thực thi: Tôi; Truy cập: Bất kỳ ai.
+ * Mọi bản sao dùng chung trang đó, mỗi kèo có link riêng ở CÀI ĐẶT:
+ *   ?cham=<mã file>&k=<khóa>  trọng tài, ghi được điểm      ?xem=<mã file>  khán giả, chỉ xem
+ * Ghi chú ô B16: mã file|khóa. Ghi chú ô B17: địa chỉ trang web (đi theo khi tạo bản sao).
+ */
+function lienKet_() {
+  var ss = ss_(), cd = ss.getSheetByName(SH_CD), id = ss.getId();
+  var g = cd.getRange(16, 1, 2, 2), khoa = g.getCell(1, 2).getNote(), goc = g.getCell(2, 2).getNote();
+  if (khoa.split('|')[0] !== id) { // file mới tạo bản sao: khóa riêng, không dùng khóa của file gốc
+    khoa = id + '|' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+    g.getCell(1, 2).setNote(khoa);
+  }
+  var chuaBat = 'Chưa bật (xem menu Link chấm điểm)';
+  var moi = [['Link trọng tài', goc ? goc + '?cham=' + id + '&k=' + khoa.split('|')[1] : chuaBat],
+    ['Link khán giả', goc ? goc + '?xem=' + id : chuaBat]];
+  if (JSON.stringify(g.getValues()) !== JSON.stringify(moi)) {
+    g.setValues(moi).setFontFamily('Arial').setFontSize(10).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    cd.getRange(16, 1, 2, 1).setFontWeight('bold');
+  }
+}
+
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  try { // nhớ địa chỉ trang trong chính file có trang này
+    var url = ScriptApp.getService().getUrl(), cd = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH_CD);
+    if (/\/exec$/.test(url) && cd.getRange(17, 2).getNote() !== url) { cd.getRange(17, 2).setNote(url); lienKet_(); }
+  } catch (err) { /* không sao */ }
+  var trang = p.cham ? TRANG_CHAM : TRANG_KEO;
+  var q = JSON.stringify({ id: String(p.cham || p.xem || ''), k: String(p.k || '') }).replace(/</g, '\\u003c');
+  return HtmlService.createHtmlOutput(trang.replace('__Q__', function () { return q; }))
+    .setTitle(p.cham ? 'Chấm điểm kèo ná' : 'Bảng điểm kèo ná cao su')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/** Mở file kèo theo mã. khoa khác undefined thì phải đúng khóa trọng tài. */
+function moKeo_(id, khoa) {
+  if (id) {
+    if (!/^[\w-]{20,100}$/.test(id)) throw new Error('Link không đúng.');
+    var ss;
+    try { ss = SpreadsheetApp.openById(id); } catch (e) { throw new Error('Không mở được file kèo. Xin lại link.'); }
+    if (![SH_CD, SH_DK, SH_KQ, SH_SOLO].every(function (t) { return ss.getSheetByName(t); })) throw new Error('Link không đúng.');
+    SS_MO = ss;
+  }
+  if (khoa !== undefined) {
+    var p = ss_().getSheetByName(SH_CD).getRange(16, 2).getNote().split('|');
+    if (!khoa || p.length !== 2 || p[0] !== ss_().getId() || p[1] !== khoa) throw new Error('Link trọng tài không đúng hoặc đã đổi. Xin lại link ở sheet CÀI ĐẶT.');
+  }
+}
+
 /** Dữ liệu cho trang khán giả, đọc từ sheet KẾT QUẢ. */
-function duLieuKeo() {
-  var kq = ss_().getSheetByName(SH_KQ), g = kq.getRange(1, 1, 12 + SO_VDV, 18).getDisplayValues();
-  var goc = ss_().getSheetByName(SH_CD).getRange(CD_DONG, 2, SO_TEAM, 1).getDisplayValues().map(function (r) { return chu_(r[0]); }); // màu theo thứ tự team
-  var vong = [];
+function duLieuKeo(id) {
+  moKeo_(id);
+  var kq = ss_().getSheetByName(SH_KQ), g = kq.getRange(1, 1, 12 + SO_VDV, 7 + SO_VONG).getDisplayValues();
+  var goc = tenTeam_(), vong = [];
   for (var c = 7; c < 7 + SO_VONG; c++) if (g[4][c]) vong.push({ c: c, ten: g[4][c] });
-  var dong = function (r) { return { o: r.slice(0, 7), v: vong.map(function (x) { return r[x.c]; }), m: goc.indexOf(chu_(r[1])) >= 0 && r.laTeam ? goc.indexOf(chu_(r[1])) : goc.indexOf(chu_(r[2])) }; };
-  g.slice(5, 5 + SO_TEAM).forEach(function (r) { r.laTeam = true; });
+  var dong = function (cotTeam) {
+    return function (r) { return { o: r.slice(0, 7), v: vong.map(function (x) { return r[x.c]; }), m: goc.indexOf(chu_(r[cotTeam])) }; };
+  };
   return JSON.stringify({
     ten: g[0][0], phu: g[1][0], tt: g[2][0], vong: vong.map(function (x) { return x.ten; }),
-    team: g.slice(5, 5 + SO_TEAM).filter(function (r) { return r[1]; }).map(dong),
-    vdv: g.slice(12).filter(function (r) { return r[1]; }).map(dong),
+    team: g.slice(5, 5 + SO_TEAM).filter(function (r) { return r[1]; }).map(dong(1)),
+    vdv: g.slice(12).filter(function (r) { return r[1]; }).map(dong(2)),
     luc: Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'HH:mm:ss')
   });
 }
+/** Tên team theo thứ tự ở CÀI ĐẶT (cũng là thứ tự màu). */
+function tenTeam_() {
+  return ss_().getSheetByName(SH_CD).getRange(CD_DONG, 2, SO_TEAM, 1).getDisplayValues().map(function (r) { return chu_(r[0]); });
+}
+
+/**
+ * Trang trọng tài gọi định kỳ và mỗi khi chấm. ghi: [{ stt, ten, v: chỉ số vòng, s: chuỗi viên }];
+ * may: mã máy, mo: các VĐV đang mở trên máy đó (để hai máy không gọi trùng người). Trả về trạng thái mới nhất.
+ */
+function chamDiem(id, khoa, may, mo, ghi) {
+  moKeo_(id, khoa);
+  var loi = [];
+  if (ghi && ghi.length) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { ghiTuWeb_(ghi.slice(0, 100), loi); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
+  var cache = CacheService.getScriptCache(), key = 'mo:' + ss_().getId(), ds = {}, gio = Date.now(), ban = [];
+  try { ds = JSON.parse(cache.get(key) || '{}'); } catch (e) { ds = {}; }
+  ds[String(may).slice(0, 40)] = { t: gio, mo: (mo || []).slice(0, SO_O).map(Number) };
+  Object.keys(ds).forEach(function (m) {
+    if (gio - ds[m].t > 60000) delete ds[m];
+    else if (m !== String(may).slice(0, 40)) ban = ban.concat(ds[m].mo);
+  });
+  cache.put(key, JSON.stringify(ds), 120);
+  var team = tenTeam_(), kq = ss_().getSheetByName(SH_KQ).getRange(1, 1, 5 + SO_TEAM, 4).getDisplayValues();
+  return JSON.stringify({
+    ten: kq[0][0], tt: kq[2][0], loi: loi, ban: ban,
+    moi: Math.max(1, Math.min(SO_O, Number(ss_().getSheetByName(SH_CD).getRange(7, 2).getValue()) || 2)),
+    team: kq.slice(5).filter(function (r) { return r[1]; }).map(function (r) { return { ten: r[1], diem: r[3], m: team.indexOf(chu_(r[1])) }; }),
+    vong: dsVong_().filter(function (v) { return v.ten && v.vien > 0; }),
+    vdv: dsVdv_().map(function (v) { return { stt: v.stt, ten: v.ten, team: v.team, m: team.indexOf(v.team), d: v.d }; }),
+    solo: ss_().getSheetByName(SH_SOLO).getRange(5, 1, SO_TEAM, 3 + SO_SOLO).getDisplayValues().filter(function (r) { return chu_(r[0]); })
+  });
+}
+function ghiTuWeb_(ghi, loi) {
+  var ds = dsVdv_(), vongs = dsVong_(), dk = ss_().getSheetByName(SH_DK), cham = ss_().getSheets().filter(laSheetCham_);
+  ghi.forEach(function (x) {
+    var v = timVdv_(ds, Number(x.stt)), vg = vongs[Number(x.v)], s = String(x.s || '');
+    if (!v || v.ten !== x.ten || !vg || !vg.ten || vg.ten !== x.tv) { loi.push(x.ten + ': VĐV hoặc vòng vừa đổi, chấm lại lượt này.'); return; }
+    if (s && vg) { // số viên vừa đổi ở CÀI ĐẶT: thêm viên chưa bắn, hoặc cắt phần thừa chưa bắn
+      while (s.length < vg.vien) s += CHUA;
+      while (s.length > vg.vien && s.charAt(s.length - 1) === CHUA) s = s.slice(0, -1);
+    }
+    if (!/^[●○·]*$/.test(s) || (s && s.length !== vg.vien)) { loi.push(x.ten + ': số viên của ' + vg.ten + ' vừa đổi, xem lại lượt này.'); return; }
+    if (!/[●○]/.test(s)) s = '';
+    dk.getRange(v.dong, DK_CHI_TIET + vg.i).setValue(s);
+    v.d[vg.i] = s;
+    // người này đang mở ở sheet NHẬP ĐIỂM thì cập nhật luôn các ô tích ở đó
+    cham.forEach(function (sh) {
+      sh.getRange(DONG_TEN, COT_NHO, SO_O, 2).getValues().forEach(function (o, k) {
+        if (Number(o[0]) === v.stt && chu_(o[1]) === vg.ten) dat_(sh, k, v, vg);
+      });
+    });
+  });
+}
+/** Ghi điểm SOLO của một team từ trang trọng tài. */
+function chamSolo(id, khoa, team, lan, diem) {
+  moKeo_(id, khoa);
+  var i = tenTeam_().indexOf(String(team)), l = Number(lan), d = diem === '' ? '' : Number(diem);
+  if (i < 0 || !(l >= 0 && l < SO_SOLO) || (d !== '' && !(d >= 0 && d <= 100000))) throw new Error('Điểm SOLO không đúng.');
+  ss_().getSheetByName(SH_SOLO).getRange(5 + i, 3 + l).setValue(d);
+  SpreadsheetApp.flush();
+}
 
 function hienLinkBangDiem() {
-  var p = String(ss_().getSheetByName(SH_CD).getRange(1, 1).getNote()).split('|');
-  var url = p.length === 2 && p[0] === ScriptApp.getScriptId() ? p[1] : '';
-  var html = url
-    ? '<p>Gửi link này cho khán giả. Trang chỉ xem, tự cập nhật mỗi 15 giây:</p><p><a href="' + url + '" target="_blank">' + url + '</a></p>'
-    : '<p>Chưa bật bảng điểm. Làm một lần cho mỗi file:</p><ol><li>Tiện ích mở rộng &gt; Apps Script.</li>' +
+  lienKet_();
+  var v = ss_().getSheetByName(SH_CD).getRange(16, 2, 2, 1).getValues(), e = function (u) { return '<a href="' + u + '" target="_blank">' + u + '</a>'; };
+  var html = /^https:/.test(v[0][0])
+    ? '<p><b>Link trọng tài</b> (ai có link này đều chấm được điểm, chỉ gửi cho trọng tài):</p><p>' + e(v[0][0]) + '</p><p><b>Link khán giả</b> (chỉ xem):</p><p>' + e(v[1][0]) + '</p>'
+    : '<p>Trang web chưa bật. Làm MỘT lần trong file mẫu, các kèo tạo sau đó đều có link sẵn:</p><ol><li>Tiện ích mở rộng &gt; Apps Script.</li>' +
       '<li><b>Triển khai</b> &gt; <b>Tùy chọn triển khai mới</b>, bấm bánh răng chọn <b>Ứng dụng web</b>.</li>' +
       '<li>Thực thi với tư cách: <b>Tôi</b>. Người có quyền truy cập: <b>Bất kỳ ai</b>.</li>' +
-      '<li>Bấm Triển khai, mở link hiện ra một lần, rồi bấm lại menu này.</li></ol>';
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput('<div style="font-family:Arial;font-size:14px">' + html + '</div>')
-    .setWidth(520).setHeight(280), 'Bảng điểm trực tiếp');
+      '<li>Bấm Triển khai, cấp quyền, rồi mở link hiện ra một lần.</li></ol>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput('<div style="font-family:Arial;font-size:14px;overflow-wrap:anywhere">' + html + '</div>')
+    .setWidth(520).setHeight(320), 'Link chấm điểm và xem điểm');
 }
+
+/** Trang chấm điểm: chạm một ô để xoay vòng trống, V (trúng), X (trượt). Lưu trên máy trước, gửi lên Sheet sau, mất mạng thì tự gửi lại. */
+var TRANG_CHAM = [
+  "<!DOCTYPE html><html><head><base target=\"_top\"><meta charset=\"utf-8\"><style>",
+  "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}",
+  "body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f2f4f8;color:#111;touch-action:manipulation}",
+  "header{position:sticky;top:0;z-index:2;background:#1F3864;color:#fff;padding:8px 10px}",
+  "#tiso{display:flex;gap:6px;overflow-x:auto}#tiso span{flex:1 0 auto;color:#111;border-radius:6px;padding:4px 8px;font-size:14px;text-align:center}#tiso b{font-size:18px}",
+  "#tt{font-size:13px;margin:6px 0 0;color:#ffd966;font-weight:bold}#luu{font-size:13px;margin-top:4px;font-weight:bold}",
+  "#luu.ok{color:#a9e5b5}#luu.cho{color:#fff}#luu.loi{background:#c00000;padding:6px 8px;border-radius:6px}",
+  "main{padding:10px 10px 90px;max-width:720px;margin:auto}",
+  "select{width:100%;font-size:17px;font-weight:bold;padding:10px;border:2px solid #1F3864;border-radius:8px;background:#fff;color:#111}",
+  "#tin{font-size:14px;font-weight:bold;color:#c00000;margin:8px 0;min-height:18px}",
+  ".the{border-radius:12px;padding:10px;margin-bottom:10px}.the select{border-width:1px;font-size:16px;padding:8px}",
+  ".dau{display:flex;gap:10px;align-items:center;margin-bottom:8px}.dau select{flex:1;min-width:0}.diem{font-size:30px;font-weight:bold;color:#c00000;min-width:64px;text-align:right}",
+  ".vien{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}",
+  ".vien button{height:62px;border-radius:10px;border:2px solid #9aa5b8;background:#fff;font-size:30px;font-weight:bold;color:#9aa5b8;position:relative;padding:0;user-select:none;-webkit-user-select:none}",
+  ".vien button i{position:absolute;left:6px;top:3px;font:bold 12px Arial;color:inherit}",
+  ".vien button.v{background:#00a04a;border-color:#00803c;color:#fff}.vien button.x{background:#d92d3a;border-color:#a81c28;color:#fff}",
+  ".con{font-size:13px;margin-top:6px;color:#333}",
+  "footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ccc;padding:8px 10px;display:flex;gap:8px;justify-content:center}",
+  "footer button{height:54px;border:0;border-radius:10px;font-size:16px;font-weight:bold;color:#fff;background:#7f7f7f;flex:1;max-width:220px}#chot{background:#00a04a;flex:2;max-width:440px}",
+  "#solo table{width:100%;border-collapse:collapse;background:#fff}#solo td,#solo th{border:1px solid #bbb;padding:6px;text-align:center;font-size:14px}#solo input{width:52px;font-size:18px;text-align:center;padding:8px 2px}",
+  "</style></head><body><header><div id=\"tiso\"></div><div id=\"tt\">Đang tải…</div><div id=\"luu\" class=\"cho\"></div></header>",
+  "<main><select id=\"vong\"></select><div id=\"tin\"></div><div id=\"ds\"></div><div id=\"solo\"></div></main>",
+  "<footer><button id=\"lui\">Lượt trước</button><button id=\"chot\">LƯU ĐIỂM, gọi tiếp</button></footer><script>",
+  "var Q=__Q__,M=__MAU__,V=\"●\",X=\"○\",T=\"·\";",
+  "var D=null,kyCu=\"\",moiLai=[],vi=0,o=[],truoc=null,cho={},dangGui=false,loiMang=0,hen=null,baoMo=false,may=nho(\"may\")||Math.random().toString(36).slice(2);nho(\"may\",may);",
+  "function $(i){return document.getElementById(i);}",
+  "function nho(k,v){k=\"keo:\"+Q.id+\":\"+k;try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;}",
+  "try{cho=JSON.parse(nho(\"cho\")||\"{}\")||{};}catch(e){cho={};}",
+  "function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}",
+  "function vong(){return D.vong.filter(function(v){return v.i===vi;})[0]||D.vong[0];}",
+  "function vdv(s){return D.vdv.filter(function(v){return v.stt===s;})[0];}",
+  "function chuoi(v,g){var c=cho[v.stt+\"|\"+g.i],s=c&&c.ten===v.ten&&c.tv===g.ten?c.s:v.d[g.i]||\"\";while(s.length<g.vien)s+=T;return s.slice(0,g.vien);}",
+  "function du(v,g){return chuoi(v,g).indexOf(T)<0;}",
+  "function dem(s,k){return s.split(k).length-1;}",
+  "function tin(s){$(\"tin\").textContent=s||\"\";}",
+  "function ghi(v,g,s){if(!/[●○]/.test(s))s=\"\";cho[v.stt+\"|\"+g.i]={stt:v.stt,ten:v.ten,v:g.i,tv:g.ten,s:s,n:Date.now()+Math.random()};nho(\"cho\",JSON.stringify(cho));baoLuu();clearTimeout(hen);hen=setTimeout(gui,350);}",
+  "function soCho(){return Object.keys(cho).length;}",
+  "function baoLuu(){var n=soCho(),e=$(\"luu\");if(!n&&!loiMang){e.className=\"ok\";e.textContent=\"✓ Đã lưu hết vào Google Sheet\";}",
+  "else if(loiMang){e.className=\"loi\";e.textContent=n?\"⚠ Mất mạng: \"+n+\" lượt chưa gửi được. Điểm vẫn giữ trên máy này, máy đang tự gửi lại.\":\"⚠ Mất mạng, đang thử kết nối lại.\";}",
+  "else{e.className=\"cho\";e.textContent=\"Đang lưu…\";}}",
+  "function gui(){if(dangGui)return;clearTimeout(hen);dangGui=true;baoMo=false;var g=Object.keys(cho).map(function(k){return cho[k];}),xong=false;",
+  "var het=setTimeout(function(){ket(new Error(\"mạng\"));},30000);",
+  "function ket(loi,j){if(xong)return;xong=true;clearTimeout(het);dangGui=false;",
+  "if(loi){if(/Link|file kèo/.test(loi.message)){$(\"tt\").textContent=loi.message;$(\"luu\").textContent=soCho()?soCho()+\" lượt chưa gửi được.\":\"\";$(\"luu\").className=\"loi\";return;}",
+  "loiMang++;baoLuu();hen=setTimeout(gui,Math.min(15000,1500*loiMang));return;}",
+  "loiMang=0;g.forEach(function(x){var k=x.stt+\"|\"+x.v;if(cho[k]&&cho[k].n===x.n)delete cho[k];});nho(\"cho\",JSON.stringify(cho));",
+  "var cu=D;D=JSON.parse(j);if(!cu)batDau();ve();if(D.loi.length)tin(\"⚠ \"+D.loi.join(\" \"));else{var tr=o.filter(function(x){return D.ban.indexOf(x)>=0;}).map(vdv).filter(Boolean);if(tr.length)tin(\"⚠ Máy khác cũng đang mở \"+tr.map(function(v){return v.ten;}).join(\", \")+\". Chỉ một máy chấm người này, máy kia chọn VĐV khác.\");}baoLuu();clearTimeout(hen);hen=setTimeout(gui,soCho()||baoMo?200:12000);}",
+  "google.script.run.withSuccessHandler(function(j){ket(null,j);}).withFailureHandler(function(e){ket(e);}).chamDiem(Q.id,Q.k,may,o,g);}",
+  "function batDau(){var m=null;try{m=JSON.parse(nho(\"mo\")||\"null\");}catch(e){}if(m&&D.vong.some(function(v){return v.i===m.vi;})){vi=m.vi;o=m.o.filter(vdv);}else if(D.vong.length)vi=D.vong[0].i;if(!o.length)goi(\"\");}",
+  "function luuMo(){nho(\"mo\",JSON.stringify({vi:vi,o:o}));baoMo=true;if(!dangGui&&!loiMang){clearTimeout(hen);hen=setTimeout(gui,150);}}",
+  "function goi(dau){if(!D.vong.length||!D.vdv.length){tin(\"Chưa có vòng ở CÀI ĐẶT hoặc chưa có VĐV ở ĐĂNG KÝ.\");return;}",
+  "var p=0,g,con=[],cu=vi;D.vong.forEach(function(v,i){if(v.i===vi)p=i;});",
+  "for(var q=0;q<D.vong.length&&!con.length;q++){g=D.vong[(p+q)%D.vong.length];con=D.vdv.filter(function(v){return!du(v,g)&&D.ban.indexOf(v.stt)<0;});}",
+  "if(!con.length){var ai=D.vdv.some(function(v){return D.vong.some(function(x){return!du(v,x);});});tin(dau+(ai?\"Những người còn lại đang được chấm ở máy khác.\":\"Đã chấm hết các vòng.\"));return;}",
+  "var moi=con.filter(function(v){return g.i!==cu||o.indexOf(v.stt)<0;});if(moi.length)con=moi;var c=[];",
+  "while(c.length<D.moi&&con.length){var n={},d={},t=null;con.forEach(function(v){n[v.team]=(n[v.team]||0)+1;});c.forEach(function(v){d[v.team]=(d[v.team]||0)+1;});",
+  "con.forEach(function(v){var x=n[v.team]-1000*(d[v.team]||0);if(!t||x>t.x)t={v:v,x:x};});c.push(t.v);con=con.filter(function(v){return v!==t.v;});}",
+  "if(o.length)truoc={vi:cu,o:o.slice()};vi=g.i;o=c.map(function(v){return v.stt;});luuMo();ve();window.scrollTo(0,0);tin(dau+(g.i!==cu?\"Sang \"+g.ten+\". \":\"\")+\"Mời \"+c.map(function(v){return v.ten;}).join(\", \")+\".\");}",
+  "function ve(ep){veDau();var a=document.activeElement,ky=JSON.stringify([vi,o,D.vong,D.moi,D.vdv.map(function(v){return[v.stt,v.ten,v.team,v.m];}),D.solo,/SOLO/.test(D.tt)]);if(ky===kyCu){moiLai.forEach(function(f){f();});return;}if(!ep&&a&&/^(SELECT|INPUT)$/.test(a.tagName)){moiLai.forEach(function(f){f();});return;}kyCu=ky;moiLai=[];",
+  "var s=$(\"vong\"),g=vong();s.innerHTML=\"\";D.vong.forEach(function(v){var p=el(\"option\",\"\",v.ten+\" (\"+v.vien+\" viên × \"+v.diem+\" điểm)\");p.value=v.i;s.appendChild(p);});if(!g)return;vi=g.i;s.value=vi;",
+  "var t=o.filter(vdv);if(t.length!==o.length){o=t;kyCu=\"\";}var ds=$(\"ds\");ds.innerHTML=\"\";var n=Math.max(o.length,Math.min(D.moi,D.vdv.length));for(var k=0;k<n;k++)ds.appendChild(the(k,g));veSolo();}",
+  "function veDau(){$(\"tt\").textContent=D.tt;var t=$(\"tiso\");t.innerHTML=\"\";D.team.forEach(function(x){var e=el(\"span\");e.style.background=M[x.m]||\"#fff\";e.appendChild(document.createTextNode(x.ten+\" \"));e.appendChild(el(\"b\",\"\",x.diem));t.appendChild(e);});}",
+  "function the(k,g){var v=vdv(o[k]),c=el(\"div\",\"the\");c.style.background=v?M[v.m]||\"#fff\":\"#fff\";var d=el(\"div\",\"dau\"),s=el(\"select\");s.setAttribute(\"aria-label\",\"Chọn VĐV\");",
+  "var op=[],p=el(\"option\",\"\",\"Chọn VĐV…\");p.value=\"\";s.appendChild(p);D.vdv.forEach(function(x){if(o.indexOf(x.stt)>=0&&x!==v)return;var q=el(\"option\");q.value=x.stt;s.appendChild(q);op.push([q,x.stt]);});function nhan(){op.forEach(function(p){var x=vdv(p[1]),t=x?x.stt+\". \"+x.ten+(x.team?\" (\"+x.team+\")\":\"\")+(du(x,g)?\" ✓\":D.ban.indexOf(x.stt)>=0?\" (máy khác đang chấm)\":\"\"):\"\";if(p[0].textContent!==t)p[0].textContent=t;});}nhan();moiLai.push(nhan);s.value=v?v.stt:\"\";",
+  "s.onchange=function(){if(s.value)o[k]=Number(s.value);else o.splice(k,1);o=o.filter(Boolean);luuMo();tin(\"\");s.blur();ve(true);};",
+  "var diem=el(\"div\",\"diem\");d.appendChild(s);d.appendChild(diem);c.appendChild(d);if(!v)return c;",
+  "var b=el(\"div\",\"vien\"),con=el(\"div\",\"con\"),nut=[];",
+  "function hien(){v=vdv(v.stt)||v;var x=chuoi(v,g);nut.forEach(function(n,i){var h=x.charAt(i);n.className=h===V?\"v\":h===X?\"x\":\"\";n.lastChild.nodeValue=h===V?\"V\":h===X?\"X\":\"\";n.setAttribute(\"aria-label\",\"Viên \"+(i+1)+\": \"+(h===V?\"trúng\":h===X?\"trượt\":\"chưa bắn\"));});",
+  "diem.textContent=dem(x,V)*g.diem;var c0=dem(x,T);con.textContent=dem(x,V)+\" trúng, \"+dem(x,X)+\" trượt\"+(c0?\", còn \"+c0+\" viên\":\", đủ viên\");}",
+  "for(var i=0;i<g.vien;i++)(function(i){var n=el(\"button\");n.type=\"button\";n.appendChild(el(\"i\",\"\",i+1));n.appendChild(document.createTextNode(\"\"));",
+  "n.onclick=function(){var vv=vdv(v.stt);if(!vv||vv.ten!==v.ten)return;var x=chuoi(vv,g),h=x.charAt(i);v=vv;ghi(vv,g,x.slice(0,i)+(h===T?V:h===V?X:T)+x.slice(i+1));hien();};nut.push(n);b.appendChild(n);})(i);",
+  "c.appendChild(b);c.appendChild(con);hien();moiLai.push(hien);return c;}",
+  "function veSolo(){var z=$(\"solo\");z.innerHTML=\"\";if(!/SOLO/.test(D.tt)||!D.solo.length)return;z.appendChild(el(\"h3\",\"\",\"Điểm SOLO (gõ điểm của cả team)\"));var b=el(\"table\"),h=el(\"tr\");h.appendChild(el(\"th\",\"\",\"TEAM\"));var cot=1;",
+  "D.solo.forEach(function(r){for(var i=0;i<5;i++)if(r[2+i]!==\"\")cot=Math.max(cot,i+1);});if(/SOLO LẠI/.test(D.tt))cot=Math.min(5,cot+1);for(var i=0;i<cot;i++)h.appendChild(el(\"th\",\"\",\"LẦN \"+(i+1)));b.appendChild(h);",
+  "D.solo.forEach(function(r){var t=el(\"tr\");t.appendChild(el(\"td\",\"\",r[0]));for(var i=0;i<cot;i++)(function(i){var c=el(\"td\"),n=el(\"input\");n.type=\"text\";n.inputMode=\"numeric\";n.value=r[2+i];n.setAttribute(\"aria-label\",\"SOLO \"+(i+1)+\" của \"+r[0]);",
+  "n.onchange=function(){var x=n.value.trim();if(x!==\"\"&&!/^\\d+$/.test(x)){tin(\"Điểm SOLO chỉ gõ số.\");return;}tin(\"Đang lưu điểm SOLO…\");google.script.run.withSuccessHandler(function(){tin(\"Đã lưu SOLO \"+(i+1)+\" của \"+r[0]+\".\");gui();}).withFailureHandler(function(e){tin(\"⚠ CHƯA LƯU điểm SOLO của \"+r[0]+\", gõ lại. \"+e.message);}).chamSolo(Q.id,Q.k,r[0],i,x);};c.appendChild(n);t.appendChild(c);})(i);b.appendChild(t);});z.appendChild(b);}",
+  "$(\"vong\").onchange=function(){vi=Number(this.value);luuMo();tin(\"\");this.blur();ve(true);};",
+  "$(\"chot\").onclick=function(){if(!D)return;var g=vong(),l=o.map(vdv).filter(Boolean),c=l.filter(function(v){return!du(v,g);});",
+  "if(c.length){tin(\"⚠ Chưa chốt: \"+c.map(function(v){return v.ten+\" còn \"+dem(chuoi(v,g),T)+\" viên\";}).join(\", \")+\". Các viên đã chấm vẫn được lưu.\");window.scrollTo(0,0);return;}",
+  "gui();goi(l.length?\"✓ \"+l.map(function(v){return v.ten+\" \"+dem(chuoi(v,g),V)*g.diem+\"đ\";}).join(\", \")+\". \":\"\");};",
+  "$(\"lui\").onclick=function(){if(!D)return;if(!truoc){tin(\"Chưa có lượt trước.\");return;}var t=truoc;truoc={vi:vi,o:o.slice()};vi=t.vi;o=t.o;luuMo();ve();tin(\"Mở lại lượt trước. Chạm lại là lưu ngay.\");};",
+  "window.addEventListener(\"online\",function(){gui();});",
+  "window.addEventListener(\"beforeunload\",function(e){if(soCho()){e.preventDefault();e.returnValue=\"\";}});",
+  "gui();",
+  "</script></body></html>"
+].join('\n').replace('__MAU__', JSON.stringify(MAU_TEAM));
 
 var TRANG_KEO = '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8"><style>' +
 'body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#0f1b33;color:#fff}main{max-width:900px;margin:auto;padding:14px 12px 40px}' +
@@ -390,14 +623,14 @@ var TRANG_KEO = '<!DOCTYPE html><html><head><base target="_top"><meta charset="u
 'td{padding:7px 6px;border-bottom:1px solid #ccc;text-align:center;white-space:nowrap}td.t{text-align:left}' +
 '</style></head><body><main><h1 id="ten">Bảng điểm kèo</h1><div id="phu"></div><div id="tt">Đang tải…</div><div id="team"></div>' +
 '<h2>ĐIỂM TỪNG VÒNG</h2><div class="w0"><table id="bv"></table></div><h2>ĐÓNG GÓP CÁ NHÂN (tham khảo)</h2><div class="w0"><table id="bn"></table></div><div id="luc"></div></main><script>' +
-'var M=__MAU__;function $(i){return document.getElementById(i);}' +
+'var Q=__Q__,M=__MAU__;function $(i){return document.getElementById(i);}' +
 'function e(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});}' +
 'function ve(j){var d=JSON.parse(j);$("ten").textContent=d.ten;$("phu").textContent=d.phu;$("tt").textContent=d.tt;$("luc").textContent="Cập nhật lúc "+d.luc+", tự làm mới mỗi 15 giây";' +
 '$("team").innerHTML=d.team.map(function(x){return"<div class=\\"k"+(x.o[6]==="THẮNG"?" w":"")+"\\" style=\\"background:"+(M[x.m]||"#fff")+"\\"><b>"+e(x.o[1])+"</b><div class=s>"+e(x.o[3])+"</div><div class=g>"+e(x.o[6])+(x.o[4]?" · SOLO "+e(x.o[4]):"")+"</div></div>";}).join("");' +
 'var h=d.vong.map(function(v){return"<th>"+e(v)+"</th>";}).join("");' +
 '$("bv").innerHTML="<tr><th>TEAM</th>"+h+"<th>TỔNG</th></tr>"+d.team.map(function(x){return"<tr style=\\"background:"+(M[x.m]||"#fff")+"\\"><td class=t><b>"+e(x.o[1])+"</b></td>"+x.v.map(function(v){return"<td>"+e(v)+"</td>";}).join("")+"<td><b>"+e(x.o[3])+"</b></td></tr>";}).join("");' +
 '$("bn").innerHTML="<tr><th>HẠNG</th><th>VĐV</th><th>TEAM</th><th>TỔNG</th><th>% TEAM</th><th>VIÊN TRÚNG</th>"+h+"</tr>"+d.vdv.map(function(x){return"<tr style=\\"background:"+(M[x.m]||"#fff")+"\\"><td>"+e(x.o[0])+"</td><td class=t><b>"+e(x.o[1])+"</b></td><td class=t>"+e(x.o[2])+"</td><td><b>"+e(x.o[3])+"</b></td><td>"+e(x.o[4])+"</td><td>"+e(x.o[5])+"</td>"+x.v.map(function(v){return"<td>"+e(v)+"</td>";}).join("")+"</tr>";}).join("");}' +
-'function tai(){google.script.run.withSuccessHandler(ve).withFailureHandler(function(x){$("luc").textContent="Lỗi tải: "+x.message;}).duLieuKeo();}tai();setInterval(tai,15000);' +
+'function tai(){google.script.run.withSuccessHandler(ve).withFailureHandler(function(x){$("luc").textContent="Lỗi tải: "+x.message;}).duLieuKeo(Q.id);}tai();setInterval(tai,15000);' +
 '</script></body></html>';
 TRANG_KEO = TRANG_KEO.replace('__MAU__', JSON.stringify(MAU_TEAM));
 
@@ -440,8 +673,9 @@ function duLieuChup_(sh, rg) {
 }
 /** Apps Script không đọc được màu của định dạng có điều kiện, nên tô lại. */
 function toMauKetQua_(sh, r0, c0, v, bg, fc) {
-  var team = sh.getRange(1, 18, 12 + SO_VDV, 1).getValues(), ten = sh.getRange(6, 2, SO_TEAM, 1).getDisplayValues();
-  var thu = soTeamTheoHang_(ten), max = {};
+  var team = sh.getRange(1, 18, 12 + SO_VDV, 1).getValues(), goc = tenTeam_();
+  var ten = sh.getRange(6, 2, SO_TEAM, 1).getDisplayValues();
+  var thu = ten.map(function (r) { return chu_(r[0]) ? goc.indexOf(chu_(r[0])) + 1 : 0; }), max = {};
   var vg = sh.getRange(6, 8, SO_TEAM, SO_VONG).getValues();
   for (var c = 0; c < SO_VONG; c++) max[c] = Math.max.apply(null, vg.map(function (r) { return Number(r[c]) || 0; }));
   for (var i = 0; i < v.length; i++) {
@@ -456,12 +690,6 @@ function toMauKetQua_(sh, r0, c0, v, bg, fc) {
     }
   }
 }
-/** KẾT QUẢ xếp team theo hạng; màu team theo thứ tự ở CÀI ĐẶT. */
-function soTeamTheoHang_(ten) {
-  var goc = ss_().getSheetByName(SH_CD).getRange(CD_DONG, 2, SO_TEAM, 1).getDisplayValues().map(function (r) { return chu_(r[0]); });
-  return ten.map(function (r) { return chu_(r[0]) ? goc.indexOf(chu_(r[0])) + 1 : 0; });
-}
-
 var TRANG_CHUP = '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8"><style>' +
 'body{font-family:Arial,sans-serif;margin:0;padding:10px;color:#222}' +
 '.nut{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}' +
