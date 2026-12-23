@@ -542,14 +542,42 @@ function bocTham_(tenSheet, cotSo, cotTeam, cotTen, nhan) {
   });
   var trung = Object.keys(daCo).filter(function (k) { return daCo[k] > 1; });
   if (trung.length) { baoLoi_('Có số bị trùng: ' + trung.join(', ') + '. Sửa trước khi bốc thăm.'); return; }
-  if (!cho.length) { thongBao_('Tất cả ' + nhan + ' đều đã có số. Muốn bốc lại thì xóa cột ' + cotSo + ' trước.'); return; }
+  if (!cho.length) {
+    sapXepTheoSo_(d, iSo, iTen);
+    thongBao_('Tất cả ' + nhan + ' đều đã có số (đã xếp lại theo số). Muốn bốc lại thì xóa cột ' + cotSo + ' trước.');
+    return;
+  }
   var soTrong = [];
   for (var n = 1; soTrong.length < cho.length; n++) if (!daCo[n]) soTrong.push(n);
   var thuTu = xepTachTeam_(cho);
   var cot = d.rows.map(function (row) { return [row[iSo]]; });
   thuTu.forEach(function (x, k) { cot[x.r][0] = soTrong[k]; });
-  d.sh.getRange(4, iSo + 1, cot.length, 1).setValues(cot);
-  thongBao_('Đã bốc số cho ' + cho.length + ' ' + nhan + '. Bước tiếp: menu 5. Tạo / cập nhật sheet nội dung.');
+  cot.forEach(function (x, r) { d.rows[r][iSo] = x[0]; });
+  sapXepTheoSo_(d, iSo, iTen);
+  thongBao_('Đã bốc số cho ' + cho.length + ' ' + nhan + ' và xếp lại danh sách theo số từ 1. Bước tiếp: menu 5. Tạo / cập nhật sheet nội dung.');
+}
+
+/** Xếp lại các dòng đăng ký theo số (SBD / số thứ tự) từ nhỏ đến lớn, đánh lại cột STT. Dòng chưa có tên xuống cuối. */
+function sapXepTheoSo_(d, iSo, iTen) {
+  if (!d.rows.length) return;
+  var iStt = d.hdr['STT'];
+  var ds = d.rows.map(function (row, r) { return { row: row, r: r }; });
+  var khoa = function (x) {
+    if (chuanTen_(x.row[iTen]) === '') return [2, 0];
+    var so = soHoa_(x.row[iSo]);
+    return so === null ? [1, 0] : [0, so];
+  };
+  ds.sort(function (a, b) {
+    var ka = khoa(a), kb = khoa(b);
+    return ka[0] - kb[0] || ka[1] - kb[1] || a.r - b.r;
+  });
+  var stt = 0;
+  var out = ds.map(function (x) {
+    var row = x.row.slice();
+    if (iStt !== undefined) row[iStt] = chuanTen_(row[iTen]) === '' ? '' : ++stt;
+    return row;
+  });
+  d.sh.getRange(4, 1, out.length, out[0].length).setValues(out);
 }
 
 // ------------------------------------------------------------------ 5. SHEET NỘI DUNG
