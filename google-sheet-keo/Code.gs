@@ -70,7 +70,7 @@ function sttTuNhan_(s) { var m = /^(\d+)\./.exec(chu_(s)); return m ? Number(m[1
 /** Toàn bộ trạng thái của một sheet chấm, đọc một lần. */
 function docSheetCham_(sh) {
   var g = sh.getRange(1, 1, DONG_VIEN + SO_VIEN - 1, COT_NHO + 1).getValues();
-  var t = { sh: sh, tenVong: chu_(g[1][1]), o: [] };
+  var t = { sh: sh, tenVong: chu_(g[1][1]), tin: chu_(g[3][0]), o: [] };
   for (var k = 0; k < SO_O; k++) {
     var x = { k: k, nhan: chu_(g[DONG_TEN - 1][1 + 2 * k]), stt: Number(g[DONG_TEN - 1 + k][COT_NHO - 1]) || 0,
       vong: chu_(g[DONG_TEN - 1 + k][COT_NHO]), trung: [], truot: [] };
@@ -123,35 +123,40 @@ function onEdit(ev) {
   }
   var cuoi = 1 + 2 * SO_O;
   if (r1 >= DONG_VIEN && c1 >= 2 && c <= cuoi) {
-    khoa_(function () {
-      boOdoiDien_(sh, Math.max(r, DONG_VIEN), r1, Math.max(c, 2), Math.min(c1, cuoi));
-      ghiDiem_(sh, Math.floor((Math.max(c, 2) - 2) / 2), Math.floor((Math.min(c1, cuoi) - 2) / 2));
-    });
+    c = Math.max(c, 2); c1 = Math.min(c1, cuoi);
+    // chụp trạng thái trước khi chờ khóa, để biết ô đối diện được tích trước hay sau ô này
+    var sua = { r: Math.max(r, DONG_VIEN), r1: r1, c: c, c1: c1, truoc: sh.getRange(DONG_VIEN, 2, SO_VIEN, 2 * SO_O).getValues() };
+    khoa_(function () { ghiDiem_(sh, Math.floor((c - 2) / 2), Math.floor((c1 - 2) / 2), sua); });
     return;
   }
   if (r <= 2 && r1 >= 2 && c <= 2 && c1 >= 2) { khoa_(function () { doiVong_(sh); }); return; }
   if (r <= DONG_TEN && r1 >= DONG_TEN && c1 >= 2) khoa_(function () { doiVdv_(sh); });
 }
 
-/** Tích TRÚNG thì bỏ TRƯỢT của viên đó, và ngược lại. */
-function boOdoiDien_(sh, r, r1, c, c1) {
-  r1 = Math.min(r1, DONG_VIEN + SO_VIEN - 1);
-  if (r1 < r) return;
-  var gt = sh.getRange(r, 2, r1 - r + 1, 2 * SO_O).getValues();
-  for (var i = 0; i < gt.length; i++) {
-    for (var x = c; x <= c1; x++) {
-      var doi = x % 2 === 0 ? x + 1 : x - 1;
-      if (doi >= c && doi <= c1) continue; // dán cả hai cột: để công thức báo lỗi
-      if (gt[i][x - 2] === true && gt[i][doi - 2] === true) sh.getRange(r + i, doi).setValue(false);
-    }
-  }
+/**
+ * Viên n của ô x đang tích cả TRÚNG và TRƯỢT: giữ ô được tích SAU, bỏ ô kia. cu là ký hiệu đã lưu của viên đó.
+ * Trọng tài sửa rất nhanh thì các lần chạy có thể trễ; không chắc ô nào sau thì để nguyên cả hai và báo, không đoán.
+ */
+function giuOTichSau_(sh, x, n, cu, sua) {
+  var dong = DONG_VIEN + n, cT = 2 + 2 * x.k, cO = cT + 1;
+  if (dong < sua.r || dong > sua.r1) return;
+  var suaT = cT >= sua.c && cT <= sua.c1, suaO = cO >= sua.c && cO <= sua.c1;
+  if (suaT === suaO) return;
+  var doiTruoc = sua.truoc[n][(suaT ? cO : cT) - 2] === true; // lúc ô này vừa tích, ô đối diện đã tích chưa
+  var giuT;
+  if (cu === TRUNG) giuT = false;       // đã lưu TRÚNG, ô mới là TRƯỢT
+  else if (cu === TRUOT) giuT = true;
+  else if (!doiTruoc) giuT = !suaT;     // ô đối diện mới tích sau ô này
+  else return;
+  sh.getRange(dong, giuT ? cO : cT).setValue(false);
+  if (giuT) x.truot[n] = false; else x.trung[n] = false;
 }
 
 /**
  * Ghi các viên đang tích của ô k0..k1 vào ĐĂNG KÝ. Trả về { ten, thieu, diem } của từng VĐV đã ghi và danh sách lỗi.
- * Ô đang đổi tên / đổi vòng dở thì không ghi, để không ghi nhầm sang người khác.
+ * sua: vùng vừa sửa (khi gọi từ onEdit). Ô đang đổi tên / đổi vòng dở thì không ghi, để không ghi nhầm sang người khác.
  */
-function ghiDiem_(sh, k0, k1) {
+function ghiDiem_(sh, k0, k1, sua) {
   var t = docSheetCham_(sh), ds = dsVdv_(), vg = docVong_(t.tenVong), kq = { t: t, ds: ds, vg: vg, xong: [], loi: [] };
   if (!vg || vg.vien < 1 || vg.diem <= 0) {
     kq.loi.push('vòng này chưa ghi SỐ VIÊN hoặc ĐIỂM MỖI VIÊN TRÚNG ở CÀI ĐẶT');
@@ -164,18 +169,22 @@ function ghiDiem_(sh, k0, k1) {
       }
       var v = timVdv_(ds, x.stt);
       if (!v || sttTuNhan_(x.nhan) !== x.stt || x.vong !== vg.ten) { kq.loi.push((x.nhan || 'ô VĐV ' + (x.k + 1)) + ' chưa gọi xong, chọn lại tên'); return; }
-      var s = '', trung = 0, thieu = 0;
+      var s = '', trung = 0, thieu = 0, ca2 = [];
       for (var n = 0; n < vg.vien; n++) {
+        if (sua && x.trung[n] && x.truot[n]) giuOTichSau_(sh, x, n, v.d[vg.i].charAt(n), sua);
+        if (x.trung[n] && x.truot[n]) ca2.push(n + 1);
         if (x.trung[n] === x.truot[n]) { s += CHUA; thieu++; } // chưa tích, hoặc tích cả hai
         else if (x.trung[n]) { s += TRUNG; trung++; }
         else s += TRUOT;
       }
       if (thieu === vg.vien) s = '';
       if (v.d[vg.i] !== s) { dk.getRange(v.dong, DK_CHI_TIET + vg.i).setValue(s); v.d[vg.i] = s; }
+      if (ca2.length) kq.loi.push(v.ten + ' viên ' + ca2.join(', ') + ' tích cả hai ô, bỏ bớt một ô');
       kq.xong.push({ ten: v.ten, thieu: thieu, diem: trung * vg.diem });
     });
   }
   if (kq.loi.length) nhanTin_(sh, '⚠ CHƯA LƯU: ' + kq.loi.join('; ') + '.');
+  else if (sua && t.tin.charAt(0) === '⚠') nhanTin_(sh, ''); // lời báo cũ đã hết đúng
   return kq;
 }
 
