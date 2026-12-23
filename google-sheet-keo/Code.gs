@@ -70,7 +70,8 @@ function sttTuNhan_(s) { var m = /^(\d+)\./.exec(chu_(s)); return m ? Number(m[1
 /** Toàn bộ trạng thái của một sheet chấm, đọc một lần. */
 function docSheetCham_(sh) {
   var g = sh.getRange(1, 1, DONG_VIEN + SO_VIEN - 1, COT_NHO + 1).getValues();
-  var t = { sh: sh, tenVong: chu_(g[1][1]), tin: chu_(g[3][0]), o: [] };
+  var t = { sh: sh, tenVong: chu_(g[1][1]), tin: chu_(g[3][0]), o: [],
+    nut: [O_LUU, O_GOI, O_LUI].filter(function (c) { return g[DONG_NUT - 1][c - 1] === true; }) };
   for (var k = 0; k < SO_O; k++) {
     var x = { k: k, nhan: chu_(g[DONG_TEN - 1][1 + 2 * k]), stt: Number(g[DONG_TEN - 1 + k][COT_NHO - 1]) || 0,
       vong: chu_(g[DONG_TEN - 1 + k][COT_NHO]), trung: [], truot: [] };
@@ -102,35 +103,44 @@ function dat_(sh, k, v, vg) {
 }
 
 // ------------------------------------------------------------------ TỰ CHẠY KHI SỬA Ô
-/** Các lần tích liên tiếp xếp hàng chờ nhau; lần chạy sau luôn đọc trạng thái mới nhất nên không mất viên nào. */
-function khoa_(fn) {
-  var lock = LockService.getDocumentLock();
-  if (!lock) return fn();
-  if (!lock.tryLock(25000)) return;
-  try { fn(); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
-}
-
+/**
+ * Google BỎ bớt lần chạy onEdit khi sửa ô quá nhanh, nên không dựa vào từng lần sửa: mỗi lần chạy xử lý mọi thứ đang có
+ * trên sheet (nút đang tích, tên và vòng vừa đổi, mọi viên đang tích), rồi nhìn lại đến khi không còn gì mới.
+ */
 function onEdit(ev) {
   if (!ev || !ev.range) return;
   var rg = ev.range, sh = rg.getSheet();
   if (!laSheetCham_(sh)) return;
-  var r = rg.getRow(), c = rg.getColumn(), r1 = r + rg.getNumRows() - 1, c1 = c + rg.getNumColumns() - 1;
-  if (r === DONG_NUT && r1 === DONG_NUT && c === c1) {
-    var viec = c === O_LUU ? luuDiem_ : c === O_GOI ? goiTiep_ : c === O_LUI ? luotTruoc_ : null;
-    if (!viec || rg.getValue() !== true) return;
-    try { khoa_(function () { viec(sh); }); } finally { rg.setValue(false); }
-    return;
-  }
-  var cuoi = 1 + 2 * SO_O;
+  var r = rg.getRow(), c = rg.getColumn(), r1 = r + rg.getNumRows() - 1, c1 = c + rg.getNumColumns() - 1, cuoi = 1 + 2 * SO_O, sua = null;
   if (r1 >= DONG_VIEN && c1 >= 2 && c <= cuoi) {
-    c = Math.max(c, 2); c1 = Math.min(c1, cuoi);
     // chụp trạng thái trước khi chờ khóa, để biết ô đối diện được tích trước hay sau ô này
-    var sua = { r: Math.max(r, DONG_VIEN), r1: r1, c: c, c1: c1, truoc: sh.getRange(DONG_VIEN, 2, SO_VIEN, 2 * SO_O).getValues() };
-    khoa_(function () { ghiDiem_(sh, Math.floor((c - 2) / 2), Math.floor((c1 - 2) / 2), sua); });
-    return;
+    sua = { r: Math.max(r, DONG_VIEN), r1: r1, c: Math.max(c, 2), c1: Math.min(c1, cuoi), truoc: sh.getRange(DONG_VIEN, 2, SO_VIEN, 2 * SO_O).getValues() };
   }
-  if (r <= 2 && r1 >= 2 && c <= 2 && c1 >= 2) { khoa_(function () { doiVong_(sh); }); return; }
-  if (r <= DONG_TEN && r1 >= DONG_TEN && c1 >= 2) khoa_(function () { doiVdv_(sh); });
+  var doiOVong = r <= 2 && r1 >= 2 && c <= 2 && c1 >= 2;
+  var lock = LockService.getDocumentLock();
+  if (lock && !lock.tryLock(15000)) return; // lần chạy đang giữ khóa sẽ xử lý giúp
+  try {
+    if (doiOVong) doiVong_(sh);
+    for (var lan = 0; lan < 5; lan++) {
+      var coViec = xuLy_(sh, lan ? null : sua);
+      SpreadsheetApp.flush();
+      if (lan && !coViec) break;
+      Utilities.sleep(400);
+    }
+  } finally { if (lock) lock.releaseLock(); }
+}
+
+/** Xử lý mọi thứ đang chờ trên sheet chấm. Trả về true nếu có thay đổi. */
+function xuLy_(sh, sua) {
+  var t = docSheetCham_(sh);
+  if (t.o.some(function (x) { return x.stt && x.vong !== t.tenVong; })) { doiVong_(sh); return true; }
+  if (t.o.some(function (x) { return sttTuNhan_(x.nhan) !== x.stt || (x.nhan && !x.stt); })) { doiVdv_(sh); return true; }
+  if (t.nut.length) {
+    var viec = t.nut[0] === O_LUU ? luuDiem_ : t.nut[0] === O_GOI ? goiTiep_ : luotTruoc_;
+    try { viec(sh, sua); } finally { t.nut.forEach(function (c) { sh.getRange(DONG_NUT, c).setValue(false); }); }
+    return true;
+  }
+  return ghiDiem_(sh, sua || {}).doi;
 }
 
 /**
@@ -138,31 +148,31 @@ function onEdit(ev) {
  * Trọng tài sửa rất nhanh thì các lần chạy có thể trễ; không chắc ô nào sau thì để nguyên cả hai và báo, không đoán.
  */
 function giuOTichSau_(sh, x, n, cu, sua) {
-  var dong = DONG_VIEN + n, cT = 2 + 2 * x.k, cO = cT + 1;
-  if (dong < sua.r || dong > sua.r1) return;
-  var suaT = cT >= sua.c && cT <= sua.c1, suaO = cO >= sua.c && cO <= sua.c1;
-  if (suaT === suaO) return;
-  var doiTruoc = sua.truoc[n][(suaT ? cO : cT) - 2] === true; // lúc ô này vừa tích, ô đối diện đã tích chưa
-  var giuT;
+  var dong = DONG_VIEN + n, cT = 2 + 2 * x.k, cO = cT + 1, giuT;
   if (cu === TRUNG) giuT = false;       // đã lưu TRÚNG, ô mới là TRƯỢT
   else if (cu === TRUOT) giuT = true;
-  else if (!doiTruoc) giuT = !suaT;     // ô đối diện mới tích sau ô này
-  else return;
+  else {
+    var trongDong = sua.truoc && dong >= sua.r && dong <= sua.r1;
+    var suaT = trongDong && cT >= sua.c && cT <= sua.c1, suaO = trongDong && cO >= sua.c && cO <= sua.c1;
+    // lúc ô này vừa tích mà ô đối diện chưa tích thì ô đối diện là ô tích sau
+    if (suaT === suaO || sua.truoc[n][(suaT ? cO : cT) - 2] === true) return;
+    giuT = !suaT;
+  }
   sh.getRange(dong, giuT ? cO : cT).setValue(false);
   if (giuT) x.truot[n] = false; else x.trung[n] = false;
 }
 
 /**
- * Ghi các viên đang tích của ô k0..k1 vào ĐĂNG KÝ. Trả về { ten, thieu, diem } của từng VĐV đã ghi và danh sách lỗi.
+ * Ghi mọi viên đang tích vào ĐĂNG KÝ. Trả về { ten, thieu, diem } của từng VĐV đã ghi và danh sách lỗi.
  * sua: vùng vừa sửa (khi gọi từ onEdit). Ô đang đổi tên / đổi vòng dở thì không ghi, để không ghi nhầm sang người khác.
  */
-function ghiDiem_(sh, k0, k1, sua) {
-  var t = docSheetCham_(sh), ds = dsVdv_(), vg = docVong_(t.tenVong), kq = { t: t, ds: ds, vg: vg, xong: [], loi: [] };
+function ghiDiem_(sh, sua) {
+  var t = docSheetCham_(sh), ds = dsVdv_(), vg = docVong_(t.tenVong), kq = { t: t, ds: ds, vg: vg, xong: [], loi: [], doi: false };
   if (!vg || vg.vien < 1 || vg.diem <= 0) {
     kq.loi.push('vòng này chưa ghi SỐ VIÊN hoặc ĐIỂM MỖI VIÊN TRÚNG ở CÀI ĐẶT');
   } else {
     var dk = ss_().getSheetByName(SH_DK);
-    t.o.slice(k0, k1 + 1).forEach(function (x) {
+    t.o.forEach(function (x) {
       if (!x.nhan && !x.stt) {
         if (x.trung.concat(x.truot).some(function (b) { return b; })) kq.loi.push('ô VĐV ' + (x.k + 1) + ' chưa chọn tên');
         return;
@@ -171,26 +181,27 @@ function ghiDiem_(sh, k0, k1, sua) {
       if (!v || sttTuNhan_(x.nhan) !== x.stt || x.vong !== vg.ten) { kq.loi.push((x.nhan || 'ô VĐV ' + (x.k + 1)) + ' chưa gọi xong, chọn lại tên'); return; }
       var s = '', trung = 0, thieu = 0, ca2 = [];
       for (var n = 0; n < vg.vien; n++) {
-        if (sua && x.trung[n] && x.truot[n]) giuOTichSau_(sh, x, n, v.d[vg.i].charAt(n), sua);
+        if (x.trung[n] && x.truot[n]) giuOTichSau_(sh, x, n, v.d[vg.i].charAt(n), sua || {});
         if (x.trung[n] && x.truot[n]) ca2.push(n + 1);
         if (x.trung[n] === x.truot[n]) { s += CHUA; thieu++; } // chưa tích, hoặc tích cả hai
         else if (x.trung[n]) { s += TRUNG; trung++; }
         else s += TRUOT;
       }
       if (thieu === vg.vien) s = '';
-      if (v.d[vg.i] !== s) { dk.getRange(v.dong, DK_CHI_TIET + vg.i).setValue(s); v.d[vg.i] = s; }
+      if (v.d[vg.i] !== s) { dk.getRange(v.dong, DK_CHI_TIET + vg.i).setValue(s); v.d[vg.i] = s; kq.doi = true; }
       if (ca2.length) kq.loi.push(v.ten + ' viên ' + ca2.join(', ') + ' tích cả hai ô, bỏ bớt một ô');
       kq.xong.push({ ten: v.ten, thieu: thieu, diem: trung * vg.diem });
     });
   }
-  if (kq.loi.length) nhanTin_(sh, '⚠ CHƯA LƯU: ' + kq.loi.join('; ') + '.');
-  else if (sua && t.tin.charAt(0) === '⚠') nhanTin_(sh, ''); // lời báo cũ đã hết đúng
+  var tin = '⚠ CHƯA LƯU: ' + kq.loi.join('; ') + '.';
+  if (kq.loi.length) { if (t.tin !== tin) { nhanTin_(sh, tin); kq.doi = true; } }
+  else if (sua && kq.doi && t.tin.charAt(0) === '⚠') nhanTin_(sh, ''); // lời báo cũ đã hết đúng
   return kq;
 }
 
 /** Nút LƯU ĐIỂM: chốt lượt; mọi người đủ viên thì gọi lượt tiếp theo. */
-function luuDiem_(sh) {
-  var kq = ghiDiem_(sh, 0, SO_O - 1);
+function luuDiem_(sh, sua) {
+  var kq = ghiDiem_(sh, sua);
   if (kq.loi.length) return;
   if (!kq.xong.length) { nhanTin_(sh, 'Chưa gọi VĐV nào. Tích GỌI TIẾP hoặc chọn tên.'); return; }
   var thieu = kq.xong.filter(function (x) { return x.thieu; });
@@ -201,8 +212,8 @@ function luuDiem_(sh) {
   goi_(sh, kq, '✅ ' + kq.xong.map(function (x) { return x.ten + ' ' + x.diem + 'đ'; }).join(', ') + '. ');
 }
 /** Nút GỌI TIẾP: bỏ qua lượt đang mở (điểm đã tích vẫn lưu), gọi người chưa bắn. */
-function goiTiep_(sh) {
-  var kq = ghiDiem_(sh, 0, SO_O - 1);
+function goiTiep_(sh, sua) {
+  var kq = ghiDiem_(sh, sua);
   if (!kq.loi.length || !kq.vg) goi_(sh, kq, '');
 }
 
@@ -258,10 +269,10 @@ function nhoLuot_(sh, t) {
   var stt = t.o.filter(function (x) { return x.stt; }).map(function (x) { return x.stt; });
   if (stt.length) sh.getRange(10, COT_NHO, 1, 2).setValues([['#' + stt.join(','), t.tenVong]]);
 }
-function luotTruoc_(sh) {
+function luotTruoc_(sh, sua) {
   var nho = sh.getRange(10, COT_NHO, 1, 2).getValues()[0], vg = docVong_(chu_(nho[1]));
   if (!chu_(nho[0]) || !vg) { nhanTin_(sh, 'Chưa có lượt trước.'); return; }
-  var kq = ghiDiem_(sh, 0, SO_O - 1);
+  var kq = ghiDiem_(sh, sua);
   if (kq.loi.length && kq.vg) return;
   var ban = dangChamNoiKhac_(sh);
   var ds = chu_(nho[0]).slice(1).split(',').map(function (n) { return timVdv_(kq.ds, Number(n)); }).filter(function (v) { return v && !ban[v.stt]; });
