@@ -253,7 +253,8 @@ var SH_DK = 'ĐĂNG KÝ';
 var SH_TK = 'ĐĂNG KÝ TEAM';
 var SH_XH = 'BẢNG XẾP HẠNG';
 var SH_NHAP = 'NHẬP ĐIỂM';
-var SHEET_HE_THONG = [SH_HD, SH_CD, SH_DK, SH_TK, SH_NHAP, SH_XH];
+var SH_TT = 'NHÀ TÀI TRỢ';
+var SHEET_HE_THONG = [SH_HD, SH_CD, SH_DK, SH_TK, SH_NHAP, SH_XH, SH_TT];
 var SHEET_CU = ['IN DANH SÁCH']; // sheet của bản cũ, tự xóa khi tạo lại cấu trúc
 var XEP_SBD = 'THEO SBD', XEP_THAP = 'ĐIỂM THẤP BẮN TRƯỚC', XEP_CAO = 'ĐIỂM CAO BẮN TRƯỚC';
 var THE_LOAI = ['BIA ĐỔ', 'BIA GIẤY', 'BIA MỤC TIÊU'];
@@ -280,6 +281,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Nạp dữ liệu chạy thử (Bia đổ VSC 2025)', 'napDuLieuMau')
     .addToUi();
+  try { damBaoSheetTaiTro_(); } catch (e) { /* file chưa cấp quyền hoặc đang mở chỉ xem */ }
 }
 
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
@@ -407,6 +409,9 @@ function taoCauTruc_(mau) {
   tk.setColumnWidth(2, 260);
 
   [SH_NHAP, SH_XH].forEach(function (t) { layHoacTaoSheet_(t).clear(); });
+  var tt = ss.getSheetByName(SH_TT);
+  if (tt) tt.clear();
+  damBaoSheetTaiTro_();
   SHEET_CU.forEach(function (t) { var x = ss.getSheetByName(t); if (x && ss.getSheets().length > 1) ss.deleteSheet(x); });
   // bỏ sheet trống mặc định của file mới
   ss.getSheets().forEach(function (sh) {
@@ -417,7 +422,7 @@ function taoCauTruc_(mau) {
 
 function sapXepSheet_() {
   var ss = ss_();
-  var thuTu = [SH_HD, SH_CD, SH_DK, SH_TK].concat([SH_NHAP], docCaiDat_().map(function (e) { return e.name; }), [SH_XH]);
+  var thuTu = [SH_HD, SH_CD, SH_DK, SH_TK].concat([SH_NHAP], docCaiDat_().map(function (e) { return e.name; }), [SH_XH, SH_TT]);
   var vt = 1;
   thuTu.forEach(function (t) {
     var sh = ss.getSheetByName(t);
@@ -425,6 +430,25 @@ function sapXepSheet_() {
     ss.setActiveSheet(sh);
     ss.moveActiveSheet(vt++);
   });
+}
+
+// ------------------------------------------------------------------ NHÀ TÀI TRỢ
+/** Tạo sheet NHÀ TÀI TRỢ nếu chưa có (hoặc đang trống). Không đụng vào dữ liệu đã nhập. */
+function damBaoSheetTaiTro_() {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SH_TT);
+  if (sh && sh.getLastRow() > 0) return;
+  if (!sh) sh = ss.insertSheet(SH_TT, ss.getSheets().length);
+  sh.getRange(1, 1).setValue('NHÀ TÀI TRỢ / DANH SÁCH ỦNG HỘ').setFontSize(14).setFontWeight('bold').setFontColor(MAU_DAU);
+  sh.getRange(2, 1).setValue('Tiền mặt ghi số (1000000 hoặc 1.000.000). Hiện vật ghi chữ (vd: 1 lẵng hoa 500k). Thứ tự dòng là thứ tự vinh danh.')
+    .setFontStyle('italic').setFontSize(9);
+  sh.getRange(2, 4).setValue('TỔNG TIỀN MẶT:').setFontWeight('bold').setHorizontalAlignment('right');
+  sh.getRange(2, 5).setFormula('=SUM(C4:C)').setNumberFormat('#,##0" đ"').setFontWeight('bold').setFontColor('#C00000');
+  tieuDe_(sh.getRange(3, 1, 1, 5).setValues([['STT', 'TÊN NHÀ TÀI TRỢ / NGƯỜI ỦNG HỘ', 'TIỀN MẶT (đ)', 'HIỆN VẬT', 'GHI CHÚ']]));
+  sh.getRange(4, 1, 200, 5).setBackground(MAU_NHAP);
+  sh.getRange(4, 3, 200, 1).setNumberFormat('#,##0');
+  sh.setFrozenRows(3);
+  [60, 300, 140, 280, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 }
 
 // ------------------------------------------------------------------ ĐỌC CÀI ĐẶT
@@ -1147,6 +1171,7 @@ var HUONG_DAN = [
   '7. Sheet CÁ NHÂN / ĐỒNG ĐỘI là bảng tổng hợp mọi vòng; sửa điểm ở đó cũng được. Ai bỏ thi thì đánh x ở cột BỎ THI, không xóa dòng.',
   '8. BẢNG XẾP HẠNG: chọn nội dung, máy xếp hạng (vào vòng sâu hơn đứng trên, cùng vòng thì so điểm xét, rồi solo, rồi điểm vòng ghi ở cột HÒA KHI XẾP HẠNG) và ghi tên giải.',
   '9. Bảng điểm trực tiếp cho khán giả (không bắt buộc): xem menu "Link bảng điểm trực tiếp".',
+  '10. NHÀ TÀI TRỢ: ghi tên, tiền mặt, hiện vật của từng nhà tài trợ / người ủng hộ để vinh danh. Máy tự cộng tổng tiền mặt.',
   '',
   'LƯU Ý',
   '• Chỉ một người (trọng tài Điểm) nhập điểm. Ai khác chỉ cần quyền Xem.',

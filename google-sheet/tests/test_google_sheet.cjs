@@ -1,7 +1,7 @@
 const {load}=require('./mock.cjs');const assert=require('assert');
 const F=[__dirname+'/../Code.gs',__dirname+'/../DuLieuMau.gs'];
 const {ctx,ss,alerts}=load(F); ctx.onOpen(); ctx.napDuLieuMau();
-const names=ss.getSheets().map(s=>s.name); console.log(names.join('|')); assert.deepEqual(names,['HƯỚNG DẪN','CÀI ĐẶT','ĐĂNG KÝ','ĐĂNG KÝ TEAM','NHẬP ĐIỂM','CÁ NHÂN','ĐỒNG ĐỘI','BẢNG XẾP HẠNG']);
+const names=ss.getSheets().map(s=>s.name); console.log(names.join('|')); assert.deepEqual(names,['HƯỚNG DẪN','CÀI ĐẶT','ĐĂNG KÝ','ĐĂNG KÝ TEAM','NHẬP ĐIỂM','CÁ NHÂN','ĐỒNG ĐỘI','BẢNG XẾP HẠNG','NHÀ TÀI TRỢ']);
 const row=(sh,r)=>{const o=[];for(let c=1;c<=sh.getLastColumn();c++)o.push(sh.cell(r,c));return o};
 console.log('ĐĂNG KÝ hdr:',row(ss.getSheetByName('ĐĂNG KÝ'),3).join('|'));
 // so kết quả với thật
