@@ -1316,9 +1316,10 @@ function doGet() {
 }
 
 /** Gọi từ trang bảng điểm. Có bộ nhớ đệm 20 giây để nhiều người xem cùng lúc không làm chậm file. */
-function bangDiemDuLieu(ten) {
+function bangDiemDuLieu(ten, vong) {
   var cache = CacheService.getScriptCache();
-  var key = 'bd:' + (ten || '');
+  var r = soHoa_(vong);
+  var key = 'bd:' + (ten || '') + (r === null ? '' : ':' + r);
   var c = cache.get(key);
   if (c) return c;
   var ds = docCaiDat_().map(function (e) { return e.name; });
@@ -1326,14 +1327,59 @@ function bangDiemDuLieu(ten) {
   var out = { tenGiai: tenGiai_(), noiDung: ds, chon: ten, capNhat: Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'HH:mm:ss') };
   var t = ten ? tinhNoiDungSheet_(ten, false) : null;
   if (t) {
-    var x = bangXepHang_(t);
-    out.hdr = x.hdr; out.rows = x.rows;
-    out.vong = x.vong.map(function (v) { return v.ten + ': ' + v.tomTat; });
+    out.dsVong = t.e.rounds.map(function (v) { return v.name; });
+    if (r !== null && (r < 0 || r >= t.e.rounds.length)) r = null;
+    out.chonVong = r === null ? '' : r;
+    if (r === null) {
+      var x = bangXepHang_(t);
+      out.hdr = x.hdr; out.rows = x.rows;
+      out.vong = x.vong.map(function (v) { return v.ten + ': ' + v.tomTat; });
+    } else {
+      var y = bangVong_(t, r);
+      out.hdr = y.hdr; out.rows = y.rows; out.hl = y.hl;
+      out.vong = [t.e.rounds[r].name + ': ' + t.ket.vong[r].tomTat];
+    }
   }
   out.taiTro = dsTaiTro_();
   var s = JSON.stringify(out);
   try { cache.put(key, s, 20); } catch (err) { /* quá 100KB thì bỏ qua đệm */ }
   return s;
+}
+
+/**
+ * Bảng của một vòng: chỉ người được thi vòng đó, xếp theo điểm xét (cao trước), rồi solo, solo lại.
+ * Người chưa có điểm đứng cuối. Tô sáng người ĐI TIẾP.
+ */
+function bangVong_(t, r) {
+  var e = t.e, cfg = e.rounds[r];
+  var tu = soHoa_(cfg.from);
+  var coXet = tu !== null && Math.floor(tu) - 1 < r;
+  var ds = thuTuBan_(t, r).map(function (j) {
+    var d = t.dong[j], o = t.ket.dong[j].vong[r], sc = d.sc[r] || {};
+    return { j: j, d: d, o: o, solo: soHoa_(sc.solo), solo2: soHoa_(sc.solo2), id: soHoa_(d.id) !== null ? soHoa_(d.id) : d.id };
+  });
+  var coSolo = ds.some(function (x) { return x.solo !== null; });
+  var coSolo2 = ds.some(function (x) { return x.solo2 !== null; });
+  var khoa = function (x) { return [x.o.xet === null ? -1e15 : x.o.xet, nz_(x.solo), nz_(x.solo2)]; };
+  ds.sort(function (a, b) {
+    var p = khoa(a), q = khoa(b);
+    for (var i = 0; i < p.length; i++) if (p[i] !== q[i]) return q[i] - p[i];
+    return a.id > b.id ? 1 : a.id < b.id ? -1 : 0;
+  });
+  var hdr = ['HẠNG VÒNG', e.team ? 'SỐ TT' : 'SBD', e.team ? 'TÊN TEAM' : 'HỌ VÀ TÊN', e.team ? 'THÀNH VIÊN' : 'TEAM / CLB', 'ĐIỂM']
+    .concat(coXet ? ['ĐIỂM XÉT'] : [], coSolo ? ['SOLO'] : [], coSolo2 ? ['SOLO LẠI'] : [], ['KẾT QUẢ']);
+  var rows = [], hl = [], hang = 0, truoc = null;
+  ds.forEach(function (x, k) {
+    var kk = khoa(x).join('|');
+    if (kk !== truoc) { hang = k + 1; truoc = kk; }
+    var row = [x.o.xet === null ? '' : hang, x.id, x.d.ten, x.d.team, x.o.diem === null ? '' : x.o.diem];
+    if (coXet) row.push(x.o.xet === null ? '' : x.o.xet);
+    if (coSolo) row.push(x.solo === null ? '' : x.solo);
+    if (coSolo2) row.push(x.solo2 === null ? '' : x.solo2);
+    row.push(x.o.kq);
+    rows.push(row); hl.push(x.o.kq === KQ_DI_TIEP);
+  });
+  return { hdr: hdr, rows: rows, hl: hl };
 }
 
 /** Tên nhà tài trợ theo thứ tự trong sheet NHÀ TÀI TRỢ (chỉ tên, không kèm tiền / hiện vật). */
@@ -1347,7 +1393,12 @@ function dsTaiTro_() {
 
 function xoaBoNho_() {
   try {
-    CacheService.getScriptCache().removeAll(['bd:'].concat(docCaiDat_().map(function (e) { return 'bd:' + e.name; })));
+    var keys = ['bd:'];
+    docCaiDat_().forEach(function (e) {
+      keys.push('bd:' + e.name);
+      for (var r = 0; r < e.rounds.length; r++) keys.push('bd:' + e.name + ':' + r);
+    });
+    CacheService.getScriptCache().removeAll(keys);
   } catch (err) { /* không sao */ }
 }
 
@@ -1397,7 +1448,7 @@ var TRANG_BANG_DIEM = '<!DOCTYPE html><html><head><base target="_top"><meta char
 'body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#0f1b33;color:#fff}' +
 'header{padding:14px 16px;background:#1F3864;position:sticky;top:0}' +
 'h1{margin:0 0 8px;font-size:20px}' +
-'select{font-size:16px;padding:6px 8px;border-radius:6px;border:0;max-width:100%}' +
+'select{font-size:16px;padding:6px 8px;border-radius:6px;border:0;max-width:100%}.chon{display:flex;flex-wrap:wrap;gap:8px}' +
 '#tt{font-size:12px;color:#b8c7e6;margin-top:6px}' +
 '#vong{padding:8px 16px;font-size:13px;color:#ffd966}' +
 '.wrap{overflow-x:auto;padding:0 8px 24px}' +
@@ -1409,19 +1460,20 @@ var TRANG_BANG_DIEM = '<!DOCTYPE html><html><head><base target="_top"><meta char
 '#taitro ol{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;font-size:14px}' +
 '</style></head><body>' +
 '<header><h1 id="giai">Bảng điểm trực tiếp</h1>' +
-'<select id="nd" onchange="tai()"></select><div id="tt">Đang tải…</div></header>' +
+'<div class="chon"><select id="nd" onchange="doiNd()"></select><select id="vg" onchange="tai()"><option value="">TẤT CẢ CÁC VÒNG</option></select></div><div id="tt">Đang tải…</div></header>' +
 '<div id="vong"></div><div class="wrap"><table id="bang"></table></div><div id="taitro"></div>' +
 '<script>' +
 'function esc(s){return String(s===null||s===undefined?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];});}' +
 'function ve(s){var d=JSON.parse(s);document.getElementById("giai").textContent=d.tenGiai||"Bảng điểm trực tiếp";' +
 'var sel=document.getElementById("nd");if(sel.options.length!==d.noiDung.length){sel.innerHTML=d.noiDung.map(function(n){return"<option>"+esc(n)+"</option>";}).join("");}' +
-'sel.value=d.chon;document.getElementById("tt").textContent="Cập nhật lúc "+d.capNhat+" · tự làm mới mỗi 20 giây";' +
+'sel.value=d.chon;var vg=document.getElementById("vg"),dv=d.dsVong||[],ma=dv.join("|");if(vg.getAttribute("data-ma")!==ma){vg.setAttribute("data-ma",ma);vg.innerHTML="<option value=\\"\\">TẤT CẢ CÁC VÒNG</option>"+dv.map(function(n,i){return"<option value=\\""+i+"\\">"+esc(n)+"</option>";}).join("");}vg.value=String(d.chonVong===undefined?"":d.chonVong);document.getElementById("tt").textContent="Cập nhật lúc "+d.capNhat+" · tự làm mới mỗi 20 giây";' +
 'document.getElementById("vong").innerHTML=(d.vong||[]).map(esc).join("<br>");' +
 'var tt=d.taiTro||[];document.getElementById("taitro").innerHTML=tt.length?"<h2>CẢM ƠN CÁC NHÀ TÀI TRỢ</h2><ol>"+tt.map(function(n){return"<li>"+esc(n)+"</li>";}).join("")+"</ol>":"";' +
 'if(!d.hdr){document.getElementById("bang").innerHTML="";return;}' +
 'var h="<tr>"+d.hdr.map(function(x){return"<th>"+esc(x)+"</th>";}).join("")+"</tr>";' +
-'d.rows.forEach(function(r){h+="<tr"+(r[r.length-1]?" class=g":"")+">"+r.map(function(x,i){return"<td"+(i===2||i===3?" class=t":"")+">"+esc(x)+"</td>";}).join("")+"</tr>";});' +
+'d.rows.forEach(function(r,k){h+="<tr"+((d.hl?d.hl[k]:r[r.length-1])?" class=g":"")+">"+r.map(function(x,i){return"<td"+(i===2||i===3?" class=t":"")+">"+esc(x)+"</td>";}).join("")+"</tr>";});' +
 'document.getElementById("bang").innerHTML=h;}' +
-'function tai(){var n=document.getElementById("nd").value;google.script.run.withSuccessHandler(ve).withFailureHandler(function(e){document.getElementById("tt").textContent="Lỗi tải: "+e.message;}).bangDiemDuLieu(n);}' +
+'function doiNd(){document.getElementById("vg").value="";tai();}' +
+'function tai(){var n=document.getElementById("nd").value,v=document.getElementById("vg").value;google.script.run.withSuccessHandler(ve).withFailureHandler(function(e){document.getElementById("tt").textContent="Lỗi tải: "+e.message;}).bangDiemDuLieu(n,v);}' +
 'tai();setInterval(tai,20000);' +
 '</script></body></html>';
