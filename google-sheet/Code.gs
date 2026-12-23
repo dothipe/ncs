@@ -221,6 +221,83 @@ function docGiai_(s) {
  * Xếp thứ tự bốc thăm sao cho người cùng team cách xa nhau.
  * ds: [{key, team}] -> trả về ds đã xếp.
  */
+/**
+ * Chia số trống cho người chưa có số sao cho người cùng team / CLB không có số liền kề
+ * (khi còn xếp được) và cách nhau càng xa càng tốt; vẫn ngẫu nhiên mỗi lần bốc.
+ * cho: [{team}], soTrong: các số còn trống (tăng dần), teamTheoSo: {số đã có: team}.
+ * Trả về mảng số, cùng thứ tự với cho. Team trống hoặc TỰ DO coi như mỗi người một team.
+ */
+var PHAT_KHOANG_CACH = [0, 1000, 40, 12, 5, 2, 1]; // phạt khi 2 người cùng team cách nhau 1..6 số
+
+function khoaTeam_(team, rieng) {
+  var t = String(team === null || team === undefined ? '' : team).trim().toUpperCase();
+  return (t === '' || t === 'TỰ DO') ? '#' + rieng : t;
+}
+
+function chiaSoTachTeam_(cho, soTrong, teamTheoSo, ngauNhien) {
+  ngauNhien = ngauNhien || Math.random;
+  var W = PHAT_KHOANG_CACH.length - 1;
+  var N = soTrong.length ? soTrong[soTrong.length - 1] : 0;
+  Object.keys(teamTheoSo || {}).forEach(function (k) { if (+k > N) N = +k; });
+  var o = new Array(N + W + 2); // o[số] = khóa team
+  Object.keys(teamTheoSo || {}).forEach(function (k) { o[+k] = khoaTeam_(teamTheoSo[k], 'co' + k); });
+
+  // nhóm người chờ theo team, xáo trộn trong nhóm
+  var nhom = {}, khoa = cho.map(function (x, i) { return khoaTeam_(x.team, 'cho' + i); });
+  khoa.forEach(function (k, i) { (nhom[k] = nhom[k] || []).push(i); });
+  var dsK = Object.keys(nhom);
+  dsK.forEach(function (k) {
+    var g = nhom[k];
+    for (var i = g.length - 1; i > 0; i--) { var j = Math.floor(ngauNhien() * (i + 1)); var t = g[i]; g[i] = g[j]; g[j] = t; }
+  });
+  var con = {}, han = {}, buoc = {};
+  dsK.forEach(function (k) {
+    con[k] = nhom[k].length; buoc[k] = N / nhom[k].length;
+    han[k] = ngauNhien() * buoc[k];
+  });
+
+  // 1) xếp tham lam: mỗi ô trống chọn team "đến hạn" sớm nhất, không trùng team ô bên cạnh
+  var tamThoi = {}; // số -> khóa
+  soTrong.forEach(function (so, idx) {
+    var conLai = soTrong.length - idx;
+    var hopLe = dsK.filter(function (k) { return con[k] > 0 && o[so - 1] !== k && o[so + 1] !== k; });
+    var batBuoc = hopLe.filter(function (k) { return con[k] > (conLai + 1) / 2; });
+    var ung = batBuoc.length ? batBuoc : (hopLe.length ? hopLe : dsK.filter(function (k) { return con[k] > 0; }));
+    var chon = null, tot = Infinity;
+    ung.forEach(function (k) {
+      var diem = han[k] + ngauNhien() * 0.5;
+      if (diem < tot) { tot = diem; chon = k; }
+    });
+    o[so] = chon; tamThoi[so] = chon;
+    con[chon]--; han[chon] = Math.max(han[chon], so) + buoc[chon];
+  });
+
+  // 2) đổi chỗ ngẫu nhiên giữa các ô trống nếu làm giảm điểm phạt (hoặc bằng, để vẫn ngẫu nhiên)
+  function phat(so) {
+    var k = o[so], p = 0;
+    for (var d = 1; d <= W; d++) {
+      if (so - d >= 1 && o[so - d] === k) p += PHAT_KHOANG_CACH[d];
+      if (o[so + d] === k) p += PHAT_KHOANG_CACH[d];
+    }
+    return p;
+  }
+  var M = soTrong.length;
+  for (var lan = 0; M > 1 && lan < 300 * M; lan++) {
+    var a = soTrong[Math.floor(ngauNhien() * M)], b = soTrong[Math.floor(ngauNhien() * M)];
+    if (o[a] === o[b]) continue;
+    var truoc = phat(a) + phat(b);
+    var t = o[a]; o[a] = o[b]; o[b] = t;
+    var sau = phat(a) + phat(b);
+    if (sau > truoc || (sau === truoc && ngauNhien() < 0.5)) { t = o[a]; o[a] = o[b]; o[b] = t; }
+  }
+
+  // 3) gán số cho từng người theo team của ô
+  var ketQua = new Array(cho.length), viTri = {};
+  dsK.forEach(function (k) { viTri[k] = 0; });
+  soTrong.forEach(function (so) { var k = o[so]; ketQua[nhom[k][viTri[k]++]] = so; });
+  return ketQua;
+}
+
 function xepTachTeam_(ds, ngauNhien) {
   ngauNhien = ngauNhien || Math.random;
   var nhom = {};
@@ -557,11 +634,11 @@ function bocTham_(tenSheet, cotSo, cotTeam, cotTen, nhan) {
   var d = docDangKy_(tenSheet);
   if (!d || d.hdr[cotSo] === undefined) { baoLoi_('Chưa có sheet ' + tenSheet + '. Chạy menu 1 trước.'); return; }
   var iSo = d.hdr[cotSo], iTen = d.hdr[cotTen], iTeam = cotTeam ? d.hdr[cotTeam] : undefined;
-  var daCo = {}, cho = [];
+  var daCo = {}, teamTheoSo = {}, cho = [];
   d.rows.forEach(function (row, r) {
     if (chuanTen_(row[iTen]) === '') return;
     var so = soHoa_(row[iSo]);
-    if (so !== null) daCo[so] = (daCo[so] || 0) + 1;
+    if (so !== null) { daCo[so] = (daCo[so] || 0) + 1; teamTheoSo[so] = iTeam === undefined ? '' : row[iTeam]; }
     else cho.push({ r: r, team: iTeam === undefined ? '' : row[iTeam] });
   });
   var trung = Object.keys(daCo).filter(function (k) { return daCo[k] > 1; });
@@ -573,9 +650,9 @@ function bocTham_(tenSheet, cotSo, cotTeam, cotTen, nhan) {
   }
   var soTrong = [];
   for (var n = 1; soTrong.length < cho.length; n++) if (!daCo[n]) soTrong.push(n);
-  var thuTu = xepTachTeam_(cho);
+  var soMoi = chiaSoTachTeam_(cho, soTrong, teamTheoSo);
   var cot = d.rows.map(function (row) { return [row[iSo]]; });
-  thuTu.forEach(function (x, k) { cot[x.r][0] = soTrong[k]; });
+  cho.forEach(function (x, k) { cot[x.r][0] = soMoi[k]; });
   cot.forEach(function (x, r) { d.rows[r][iSo] = x[0]; });
   sapXepTheoSo_(d, iSo, iTen);
   thongBao_('Đã bốc số cho ' + cho.length + ' ' + nhan + ' và xếp lại danh sách theo số từ 1. Bước tiếp: menu 5. Tạo / cập nhật sheet nội dung.');
